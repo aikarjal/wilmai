@@ -31,7 +31,7 @@
     "build:mcpb": "pnpm run build && node scripts/build-mcpb.mjs"
   },
   "dependencies": {
-    "@inquirer/prompts": "^5.3.8",
+    "@inquirer/prompts": "^7.10.1",
     "@modelcontextprotocol/sdk": "^1.32.0",
     "@wilm-ai/wilma-client": "^1.10.0",
     "zod": "^4.6.6"
