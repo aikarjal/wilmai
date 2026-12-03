@@ -1,0 +1,87 @@
+{
+  "id": "family-saturday-programme",
+  "added": "2026-12-02",
+  "why": "The term's last day is a Saturday with a programme (a service, report cards, a meal): the family calendar gets one entry for that day, not one a part. The Christmas party the guardians may come to the day before is its own entry.",
+  "tags": [
+    "family-calendar",
+    "newsletter",
+    "day-programme"
+  ],
+  "today": "2026-12-08",
+  "pupils": [
+    {
+      "name": "Aino Esimerkki",
+      "class": "9C"
+    },
+    {
+      "name": "Veeti Esimerkki",
+      "class": "7G"
+    }
+  ],
+  "items": [
+    {
+      "type": "news",
+      "id": 7101,
+      "published": "2026-12-07T14:00",
+      "from": "Rehtori Esimerkki",
+      "title": "Syyslukukauden päätös",
+      "pupils": [
+        0,
+        1
+      ],
+      "text": "Hyvät huoltajat,\n\nsyyslukukauden viimeinen koulupäivä on lauantai 19.12. Se on kaikille oppilaille koulupäivä, ja sen ohjelma on tämä:\n\nklo 9.00 joulukirkko Esimerkin kirkossa. Oppilaat, jotka eivät osallistu kirkkoon, kokoontuvat samaan aikaan koulun auditorioon, jossa on joulunäytelmä.\nklo 10.15 luokanvalvojan tuokio ja todistusten jako luokissa\nklo 11.00 ruokalassa tarjolla joulupuuroa\nKoulupäivä päättyy noin klo 11.30.\n\nPerjantaina 18.12. vietämme koulun joulujuhlaa 3.–4. tunneilla liikuntasalissa. Huoltajat ovat tervetulleita katsomaan juhlaa.\n\nJoululoma alkaa sunnuntaina 20.12., ja kevätlukukausi alkaa torstaina 7.1.2027 lukujärjestyksen mukaan.\n\nRauhallista joulun odotusta!\nRehtori"
+    }
+  ],
+  "expect": {
+    "calendar": {
+      "events": [
+        {
+          "date": "2026-12-19",
+          "sure": true,
+          "note": "a school day on a Saturday"
+        },
+        {
+          "date": "2026-12-18",
+          "sure": true,
+          "note": "the Christmas party guardians may come to"
+        }
+      ],
+      "not": [
+        {
+          "date": "2027-01-07",
+          "note": "school as usual"
+        }
+      ]
+    },
+    "family": {
+      "in": [
+        {
+          "date": "2026-12-19",
+          "pupil": 0
+        },
+        {
+          "date": "2026-12-19",
+          "pupil": 1
+        },
+        {
+          "date": "2026-12-18",
+          "note": "guardians are welcome"
+        }
+      ],
+      "atMost": [
+        {
+          "date": "2026-12-19",
+          "max": 1,
+          "pupil": 0,
+          "note": "the day's programme is one entry"
+        },
+        {
+          "date": "2026-12-19",
+          "max": 1,
+          "pupil": 1,
+          "note": "the day's programme is one entry"
+        }
+      ]
+    }
+  }
+}

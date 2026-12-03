@@ -36,6 +36,33 @@
     "readingEffort": "low",
     "matrix": true
   },
+  "sol-6.2": {
+    "label": "Sol 6.2, one pass",
+    "readingStrategy": "fixed",
+    "readingModel": "gpt-6.2-sol",
+    "readingEffort": "low",
+    "matrix": true
+  },
+  "gated-sol-6.2": {
+    "label": "Gate, then Luna medium; Sol 6.2 for the hard ones",
+    "readingStrategy": "gated",
+    "readingModel": "gpt-6-luna",
+    "readingEffort": "medium",
+    "escalateToSol": true,
+    "solModel": "gpt-6.2-sol",
+    "matrix": true
+  },
+  "checks-all-sol-6.2": {
+    "label": "The app's checks, Sol 6.2 reading every item",
+    "readingStrategy": "fixed",
+    "readingModel": "gpt-6.2-sol",
+    "readingEffort": "low",
+    "checks": {
+      "choices": true,
+      "fields": true,
+      "crossItem": true
+    }
+  },
   "tiered": {
     "label": "Gate, Luna low then medium when unsure",
     "readingStrategy": "tiered",
@@ -129,6 +156,103 @@
       "choices": true,
       "fields": true,
       "crossItem": true
+    }
+  },
+  "review-sol": {
+    "label": "The app's checks, then the week's review by Sol 6.1 (low)",
+    "readingStrategy": "fixed",
+    "readingModel": "gpt-6-luna",
+    "readingEffort": "medium",
+    "checks": {
+      "choices": true,
+      "fields": true,
+      "crossItem": true
+    },
+    "review": {
+      "model": "gpt-6.1-sol",
+      "effort": "low",
+      "all": false
+    }
+  },
+  "review-sol-unsure": {
+    "label": "The app's checks, then the week's review by Sol 6.1 (low), unsure weeks too",
+    "readingStrategy": "fixed",
+    "readingModel": "gpt-6-luna",
+    "readingEffort": "medium",
+    "checks": {
+      "choices": true,
+      "fields": true,
+      "crossItem": true
+    },
+    "review": {
+      "model": "gpt-6.1-sol",
+      "effort": "low",
+      "unsure": true,
+      "all": false
+    }
+  },
+  "review-sol-6.2": {
+    "label": "The app's checks, then the week's review by Sol 6.2 (low)",
+    "readingStrategy": "fixed",
+    "readingModel": "gpt-6-luna",
+    "readingEffort": "medium",
+    "checks": {
+      "choices": true,
+      "fields": true,
+      "crossItem": true
+    },
+    "review": {
+      "model": "gpt-6.2-sol",
+      "effort": "low",
+      "all": false
+    }
+  },
+  "review-luna": {
+    "label": "The app's checks, then the week's review by Luna (medium)",
+    "readingStrategy": "fixed",
+    "readingModel": "gpt-6-luna",
+    "readingEffort": "medium",
+    "checks": {
+      "choices": true,
+      "fields": true,
+      "crossItem": true
+    },
+    "review": {
+      "model": "gpt-6-luna",
+      "effort": "medium",
+      "all": false
+    }
+  },
+  "review-luna-all": {
+    "label": "The app's checks, then every week with a read entry reviewed by Luna (medium)",
+    "readingStrategy": "fixed",
+    "readingModel": "gpt-6-luna",
+    "readingEffort": "medium",
+    "checks": {
+      "choices": true,
+      "fields": true,
+      "crossItem": true
+    },
+    "review": {
+      "model": "gpt-6-luna",
+      "effort": "medium",
+      "all": true
+    }
+  },
+  "review-sol-6.2-all": {
+    "label": "The app's checks, then every week with a read entry reviewed by Sol 6.2 (low)",
+    "readingStrategy": "fixed",
+    "readingModel": "gpt-6-luna",
+    "readingEffort": "medium",
+    "checks": {
+      "choices": true,
+      "fields": true,
+      "crossItem": true
+    },
+    "review": {
+      "model": "gpt-6.2-sol",
+      "effort": "low",
+      "all": true
     }
   }
 }

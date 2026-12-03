@@ -213,6 +213,10 @@ export interface CalendarLocal {
   decisions: Record<string, "yes" | "no">;
   /** The kinds that go to the family calendar (missing: the default, see data/calendar.ts). */
   kinds: Partial<Record<string, boolean>>;
+  /** Things during the school day that need nothing from home go to the family calendar too (missing: no). */
+  duringSchool?: boolean;
+  /** The week's review of what goes to the family calendar, by the week's Monday (data/calendar-review.ts). */
+  reviews?: Record<string, import("./calendar-review").CalendarReview>;
 }
 
 /** Jev's answers for one item, cached by question set and content. */
@@ -275,6 +279,13 @@ export interface LunaEvent {
   pCalendar: number;
   /** Only for those who choose to join (lunaChecks.choices): from 0.5 a suggestion at most. */
   pOptional?: number;
+  /**
+   * It changes the family's day or needs something from home (away from school, other hours, a day off, a slot of the
+   * pupil's own, an evening for the parents, something to bring or return). Under 0.5 it's part of the ordinary school
+   * day: Home's calendar shows it, the family calendar only if the parent wants (CalendarLocal.duringSchool). Missing (an
+   * exam, a deadline, an older reading): it counts.
+   */
+  pFamily?: number;
   /** The time checked on its own (lunaChecks.fields); a doubted time is cleared. */
   pTime?: number;
   /** What the decisions changed (lunaChecks): the reading's own date, time or kind. */
@@ -380,6 +391,14 @@ export interface Settings {
   readingStrategy?: "fixed" | "gated" | "tiered";
   /** Sol may read: the hard items (gated) or the last rung (tiered). */
   escalateToSol?: boolean;
+  /** Which Sol does (not in the settings view: the eval suite compares); unset: luna/client.ts SOL. */
+  solModel?: string;
+  /**
+   * The week's review of the family calendar (luna/review.ts; no settings view yet, the eval suite compares): off, the
+   * model and its effort (unset: Luna at medium), and whether a week with an entry the reading was less sure of (`unsure`), or
+   * any week with an entry read from a message (`all`; unset: yes, data/calendar-review.ts REVIEW_EVERY_WEEK), is reviewed too.
+   */
+  calendarReview?: { off?: boolean; model?: string; effort?: "none" | "low" | "medium" | "high"; unsure?: boolean; all?: boolean };
   /**
    * Experiments with more of Luna's Decisions (the eval suite's configs; no settings view):
    * choices: a reading's date asked as a choice among nearby days (it can correct the date), whose as one choice among the

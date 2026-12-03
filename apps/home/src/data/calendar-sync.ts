@@ -5,10 +5,11 @@
  * calendar service; that comes with Google (docs/google-calendar-sync.md).
  */
 import type { AppState } from "./store";
-import type { Child } from "./model";
+import { intelligenceOn, type Child, type Settings } from "./model";
 import { buildFeed } from "./feed";
-import { calendarEvents, calendarTitle, goesToCalendar, type CalEvent } from "./calendar";
-import { addDays } from "./dates";
+import { calendarEvents, calendarTitle, type CalEvent } from "./calendar";
+import { REVIEW_EVERY_WEEK, familyEntries } from "./calendar-review";
+import { addDays, today } from "./dates";
 import { hash } from "./hash";
 import { t } from "../i18n";
 
@@ -66,14 +67,20 @@ export function syncEntry(e: CalEvent, family: Child[]): SyncEntry {
   return { ...fields, hash: hash(fields) };
 }
 
-/** What the calendar should have in the window: the events that go to the family calendar, for every child. */
-export function wantedEntries(state: Pick<AppState, "snapshot" | "local" | "jev" | "luna">, window: { from: string; until: string }): SyncEntry[] {
+/** Whether the week's review applies (luna/review.ts): with AI on, unless turned off. */
+export const reviewOn = (settings: Settings | undefined) => Boolean(settings && intelligenceOn(settings) && !settings.calendarReview?.off);
+
+/**
+ * What the calendar should have in the window: the events that go to the family calendar, for every child, as each
+ * week's review left them (read entries in a week still waiting for its review wait too).
+ */
+export function wantedEntries(state: Pick<AppState, "snapshot" | "local" | "jev" | "luna"> & { settings?: Settings }, window: { from: string; until: string }): SyncEntry[] {
   const snap = state.snapshot;
   if (!snap) return [];
   const local = state.local.calendar;
-  return calendarEvents(snap, buildFeed(state), local, { ...window, children: [], leftOut: state.local.leftOut }, state.luna)
-    .filter((e) => goesToCalendar(e, local))
-    .map((e) => syncEntry(e, snap.children));
+  const events = calendarEvents(snap, buildFeed(state), local, { ...window, children: [], leftOut: state.local.leftOut }, state.luna);
+  return familyEntries(events, local, { on: reviewOn(state.settings), today: today(), unsure: state.settings?.calendarReview?.unsure, all: state.settings?.calendarReview?.all ?? REVIEW_EVERY_WEEK })
+    .entries.map((e) => syncEntry(e, snap.children));
 }
 
 /**

@@ -1,0 +1,100 @@
+{
+  "id": "family-changed-day-by-grade",
+  "added": "2026-12-02",
+  "why": "One bulletin changes a day with a different time for each grade (from the real calendar: the 7th grader's celebration at 8.30, the 9th grader's at 9.20). Each child gets one entry at their own grade's time, and the title says what the day is, not just that it's different.",
+  "tags": [
+    "family-calendar",
+    "newsletter",
+    "whose",
+    "time",
+    "schedule"
+  ],
+  "today": "2026-12-01",
+  "pupils": [
+    {
+      "name": "Aino Esimerkki",
+      "class": "9C"
+    },
+    {
+      "name": "Veeti Esimerkki",
+      "class": "7G"
+    }
+  ],
+  "items": [
+    {
+      "type": "news",
+      "id": 7601,
+      "published": "2026-11-30T14:00",
+      "from": "Rehtori Esimerkki",
+      "title": "Viikkotiedote 49",
+      "pupils": [
+        0,
+        1
+      ],
+      "text": "Hyvät huoltajat,\n\nperjantaina 4.12. vietämme koulussa itsenäisyyspäivän juhlaa, ja koulupäivä on kaikilla poikkeava:\n\n7. luokat klo 8.30–12.25 (juhla klo 8.30 liikuntasalissa)\n8. ja 9. luokat klo 9.20–13.25 (juhla klo 9.20 liikuntasalissa)\n\nRuokailu on juhlan jälkeen luokittain. Juhlavaatetus on toivottavaa.\n\nRehtori"
+    }
+  ],
+  "expect": {
+    "calendar": {
+      "events": [
+        {
+          "date": "2026-12-04",
+          "start": "09:20",
+          "pupil": 0,
+          "sure": true,
+          "note": "the 9th grades' time"
+        },
+        {
+          "date": "2026-12-04",
+          "start": "08:30",
+          "pupil": 1,
+          "sure": true,
+          "note": "the 7th grades' time"
+        }
+      ],
+      "not": [
+        {
+          "date": "2026-12-04",
+          "start": "09:20",
+          "pupil": 1,
+          "note": "the 8th and 9th graders' time, not the 7th grader's"
+        },
+        {
+          "date": "2026-12-04",
+          "start": "08:30",
+          "pupil": 0,
+          "note": "the 7th graders' time, not the 9th grader's"
+        }
+      ]
+    },
+    "family": {
+      "in": [
+        {
+          "date": "2026-12-04",
+          "pupil": 0,
+          "title": "itsenäisyy|juhla",
+          "note": "named for the celebration"
+        },
+        {
+          "date": "2026-12-04",
+          "pupil": 1,
+          "title": "itsenäisyy|juhla",
+          "note": "named for the celebration"
+        }
+      ],
+      "atMost": [
+        {
+          "date": "2026-12-04",
+          "max": 1,
+          "pupil": 0
+        },
+        {
+          "date": "2026-12-04",
+          "max": 1,
+          "pupil": 1,
+          "note": "one entry, at the 7th grades' time"
+        }
+      ]
+    }
+  }
+}

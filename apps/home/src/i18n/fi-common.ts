@@ -301,6 +301,8 @@ export const FI_COMMON: Record<string, string> = {
   "+{n} more": "+{n} muuta",
   "Nothing for the calendar this day.": "Ei kalenteriin tänä päivänä.",
   "All day": "Koko päivä",
+  "Things during the school day that need nothing from you": "Koulupäivän asiat, jotka eivät vaadi sinulta mitään",
+  "During the school day: only in Home": "Koulupäivän asia: vain Homessa",
   "Not to the calendar": "Ei kalenteriin",
   "From Wilma, via WilmAI Home": "Wilmasta WilmAI Homen kautta",
   Add: "Lisää",

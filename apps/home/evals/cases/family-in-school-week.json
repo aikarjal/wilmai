@@ -1,0 +1,70 @@
+{
+  "id": "family-in-school-week",
+  "added": "2026-12-02",
+  "why": "A class teacher's week: an author's visit and a reading hour happen during lessons and need nothing from home, so they stay out of the family calendar; the trip, with its own times and a packed lunch, goes in.",
+  "tags": [
+    "family-calendar",
+    "in-school"
+  ],
+  "today": "2026-12-07",
+  "pupils": [
+    {
+      "name": "Aino Esimerkki",
+      "class": "9C"
+    },
+    {
+      "name": "Veeti Esimerkki",
+      "class": "7G"
+    }
+  ],
+  "items": [
+    {
+      "type": "message",
+      "id": 7301,
+      "sent": "2026-12-07T08:00",
+      "from": "Luokanvalvoja Esimerkki (LVE)",
+      "subject": "Tämän viikon ohjelmaa",
+      "pupils": [
+        0
+      ],
+      "text": "Hei 9C:n huoltajat!\n\nTällä viikolla tapahtuu:\n\nTiistaina 8.12. luokassamme vierailee 3. tunnilla kirjailija, joka kertoo uudesta nuortenkirjastaan.\nKeskiviikkona 9.12. aamunavauksen jälkeen on koko koulun yhteinen lukuhetki.\nTorstaina 10.12. lähdemme luokan kanssa Tiedekeskukseen. Lähtö koululta klo 8.15 ja paluu noin klo 14.00. Mukaan eväät, juomapullo ja säänmukaiset ulkovaatteet.\nPerjantaina 11.12. on tavallinen koulupäivä.\n\nMukavaa viikkoa!\nLuokanvalvoja"
+    }
+  ],
+  "expect": {
+    "calendar": {
+      "events": [
+        {
+          "date": "2026-12-10",
+          "sure": true,
+          "pupil": 0,
+          "note": "the trip"
+        }
+      ],
+      "not": [
+        {
+          "date": "2026-12-11",
+          "note": "an ordinary school day"
+        }
+      ]
+    },
+    "family": {
+      "in": [
+        {
+          "date": "2026-12-10",
+          "pupil": 0,
+          "note": "a trip with a packed lunch"
+        }
+      ],
+      "out": [
+        {
+          "date": "2026-12-08",
+          "note": "a visit during a lesson"
+        },
+        {
+          "date": "2026-12-09",
+          "note": "a reading hour at school"
+        }
+      ]
+    }
+  }
+}

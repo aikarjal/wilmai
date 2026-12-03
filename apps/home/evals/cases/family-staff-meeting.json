@@ -1,0 +1,44 @@
+{
+  "id": "family-staff-meeting",
+  "added": "2026-12-02",
+  "why": "The teachers meet about the class while the pupils are at school as usual; the guardians may send a note before it. The meeting isn't the family's to attend, so it stays out of the family calendar.",
+  "tags": [
+    "family-calendar",
+    "in-school",
+    "optional"
+  ],
+  "today": "2026-12-07",
+  "pupils": [
+    {
+      "name": "Aino Esimerkki",
+      "class": "9C"
+    },
+    {
+      "name": "Veeti Esimerkki",
+      "class": "7G"
+    }
+  ],
+  "items": [
+    {
+      "type": "message",
+      "id": 7401,
+      "sent": "2026-12-07T08:30",
+      "from": "Luokanvalvoja Esimerkki (LVE)",
+      "subject": "7G:n luokkakokous",
+      "pupils": [
+        1
+      ],
+      "text": "Hyvät 7G:n huoltajat,\n\nkeskiviikkona 16.12. opettajat pitävät 7G:n luokkakokouksen, jossa käymme läpi syksyn opiskelua ja luokan tilannetta. Oppilaat ovat koulussa normaalisti lukujärjestyksen mukaan.\n\nJos haluatte, että jokin asia otetaan kokouksessa esille, lähettäkää minulle Wilma-viesti viimeistään maanantaina 14.12.\n\nYstävällisin terveisin\nLuokanvalvoja"
+    }
+  ],
+  "expect": {
+    "family": {
+      "out": [
+        {
+          "date": "2026-12-16",
+          "note": "the teachers' meeting; the pupils at school as usual"
+        }
+      ]
+    }
+  }
+}

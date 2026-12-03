@@ -1,0 +1,132 @@
+{
+  "id": "family-keep-apart",
+  "added": "2026-12-03",
+  "why": "One Monday with three different things: the 7th grader's maths exam and an afternoon of skating, and an evening for the 9th graders' guardians. The review must not join different things of one child, nor give one child's thing to the other.",
+  "tags": [
+    "family-calendar",
+    "review",
+    "whose",
+    "cross-item"
+  ],
+  "today": "2026-12-08",
+  "pupils": [
+    {
+      "name": "Aino Esimerkki",
+      "class": "9C"
+    },
+    {
+      "name": "Veeti Esimerkki",
+      "class": "7G"
+    }
+  ],
+  "items": [
+    {
+      "type": "message",
+      "id": 7901,
+      "sent": "2026-12-08T15:20",
+      "from": "Luokanvalvoja Esimerkki (LVE)",
+      "subject": "Ensi maanantai",
+      "pupils": [
+        1
+      ],
+      "text": "Hei 7G:n huoltajat!\n\nMaanantaina 14.12. on ensimmäisellä tunnilla matematiikan koe luvuista 5–7.\n\nSamana päivänä lähdemme iltapäivällä luistelemaan Esimerkin kentälle klo 12.15–14.00. Mukaan luistimet, kypärä ja lämmintä vaatetta. Koulupäivä päättyy kentälle.\n\nTerveisin luokanvalvoja"
+    },
+    {
+      "type": "news",
+      "id": 7902,
+      "published": "2026-12-07T09:00",
+      "from": "Opinto-ohjaaja Esimerkki",
+      "title": "Yhteishakuilta 9. luokkien huoltajille",
+      "pupils": [
+        0,
+        1
+      ],
+      "text": "Hyvät 9. luokkalaisten huoltajat,\n\ntervetuloa yhteishakuiltaan maanantaina 14.12. klo 18.00–19.30 koulun auditorioon. Kerromme toisen asteen vaihtoehdoista ja yhteishaun aikataulusta.\n\nOpinto-ohjaajat"
+    }
+  ],
+  "expect": {
+    "calendar": {
+      "events": [
+        {
+          "date": "2026-12-14",
+          "kind": "exam",
+          "pupil": 1,
+          "sure": true,
+          "note": "the maths exam"
+        },
+        {
+          "date": "2026-12-14",
+          "start": "12:15",
+          "kind": [
+            "trip",
+            "event",
+            "schedule"
+          ],
+          "pupil": 1,
+          "sure": true,
+          "note": "the skating afternoon"
+        },
+        {
+          "date": "2026-12-14",
+          "start": "18:00",
+          "kind": "event",
+          "pupil": 0,
+          "sure": true,
+          "note": "the 9th graders' evening"
+        }
+      ],
+      "not": [
+        {
+          "date": "2026-12-14",
+          "start": "18:00",
+          "pupil": 1,
+          "note": "for the 9th graders' guardians"
+        }
+      ]
+    },
+    "family": {
+      "in": [
+        {
+          "date": "2026-12-14",
+          "pupil": 1,
+          "kind": "exam",
+          "note": "the exam, its own entry"
+        },
+        {
+          "date": "2026-12-14",
+          "pupil": 1,
+          "kind": [
+            "trip",
+            "event",
+            "schedule"
+          ],
+          "note": "the skating, its own entry"
+        },
+        {
+          "date": "2026-12-14",
+          "pupil": 0,
+          "kind": "event",
+          "note": "the evening"
+        }
+      ],
+      "out": [
+        {
+          "date": "2026-12-14",
+          "pupil": 0,
+          "kind": [
+            "trip",
+            "exam"
+          ],
+          "note": "the 7th grader's exam and skating"
+        }
+      ],
+      "atMost": [
+        {
+          "date": "2026-12-14",
+          "max": 1,
+          "pupil": 0
+        }
+      ]
+    }
+  }
+}

@@ -10,6 +10,7 @@ import { firstName, LUNA_THRESHOLDS, type GradeKind, type JevRecord, type LocalS
 export { buildFeed } from "../src/data/feed.ts";
 import { buildFeed, examsNeedingAttention, isNeedsYou } from "../src/data/feed.ts";
 import { calendarEvents, readExams, type CalEvent } from "../src/data/calendar.ts";
+import { familyEntries } from "../src/data/calendar-review.ts";
 import { examMark, markKey } from "../src/data/marks.ts";
 import { kindOf, resultKey } from "../src/data/grades.ts";
 import { bringOf, peOf } from "../src/data/schedule.ts";
@@ -93,7 +94,29 @@ export interface Case {
       /** No event may run longer than this many days (a course or a group isn't a holiday). */
       maxDays?: number;
     };
+    /**
+     * The family calendar: what the sync writes to the parent's own calendar (data/calendar-sync.ts wantedEntries: the
+     * sure events of the kinds on by default). The bar is higher than for Home's own Calendar view: one entry for a
+     * day's programme, one for a change two items tell of, and nothing that happens during the school day and needs
+     * nothing from home. Home's view may still show what's left out here.
+     */
+    family?: {
+      /** Must be there that day (for this pupil, of a kind, its title like this). */
+      in?: FamilyWant[];
+      /** Mustn't be there that day (for this pupil, of a kind, its title like this). */
+      out?: FamilyWant[];
+      /** At most this many entries that day (for one pupil). */
+      atMost?: { date: string; max: number; pupil?: number; note?: string }[];
+    };
   };
+}
+export interface FamilyWant {
+  date: string;
+  pupil?: number;
+  kind?: string | string[];
+  /** A regular expression, any case. */
+  title?: string;
+  note?: string;
 }
 
 
@@ -189,7 +212,7 @@ export function snapshotOf(c: Case): Snapshot {
 }
 
 export interface Check {
-  task: "triage" | "action" | "tone" | "marks" | "subjects" | "homework" | "calendar";
+  task: "triage" | "action" | "tone" | "marks" | "subjects" | "homework" | "calendar" | "family";
   what: string;
   ok: boolean;
   got: string;
@@ -206,7 +229,9 @@ export interface Scored {
   snapshot: Snapshot;
   jev: Record<string, JevRecord>;
   luna: Record<string, LunaRecord>;
-  local: { opened: Record<string, number>; done: Record<string, number> } & Pick<LocalState, "pe" | "bring" | "gradeKinds">;
+  local: { opened: Record<string, number>; done: Record<string, number> } & Pick<LocalState, "pe" | "bring" | "gradeKinds" | "calendar">;
+  /** The week's review was asked (its answers are in local.calendar.reviews): the family calendar as it leaves it. */
+  review?: { on: boolean; unsure?: boolean; all?: boolean };
 }
 
 /** What the app would show for a case, against what a parent would call right; `thresholds` as the app's unless tried others. */
@@ -431,6 +456,42 @@ export function scoreCase(
       const long = list.filter((e) => e.endDate && (RealDate.parse(e.endDate) - RealDate.parse(e.date)) / 86_400_000 + 1 > cal.maxDays!);
       checks.push({ task: "calendar", what: `${tag}no event longer than ${cal.maxDays} days`, ok: !long.length, got: long.map((e) => describe(e, snap)).join("; ") || "none" });
     }
+    }
+
+    // The family calendar: what the sync would write (the same events, sure and of the kinds on by default).
+    const fam = c.expect.family;
+    if (fam) {
+      // As the week's review leaves it, when it was asked (read entries of a week it didn't answer wait).
+      const reviewed = familyEntries(list, state.review ? state.local.calendar : undefined, { on: Boolean(state.review?.on), today: c.today, unsure: state.review?.unsure, all: state.review?.all });
+      const family = reviewed.entries;
+      events.family = family.map((e) => describe(e, snap));
+      if (reviewed.held.length) events.held = reviewed.held.map((e) => describe(e, snap));
+      const on = (e: CalEvent, date: string) => e.date <= date && (e.endDate ?? e.date) >= date;
+      const whose = (pupil?: number) => (pupil === undefined ? "" : ` for ${snap.children[pupil].first}`);
+      const fits = (e: CalEvent, w: FamilyWant) =>
+        on(e, w.date) &&
+        (w.pupil === undefined || e.children.includes(snap.children[w.pupil].number)) &&
+        (!kinds(w.kind) || kinds(w.kind)!.includes(e.kind)) &&
+        (w.title === undefined || new RegExp(w.title, "i").test(e.title));
+      const label = (w: FamilyWant) => `${w.date}${whose(w.pupil)}${kinds(w.kind) ? ` ${kinds(w.kind)!.join("/")}` : ""}${w.title ? ` /${w.title}/` : ""}${w.note ? ` (${w.note})` : ""}`;
+      for (const want of fam.in ?? []) {
+        const match = family.find((e) => fits(e, want));
+        const near = list.filter((e) => on(e, want.date)).map((e) => describe(e, snap));
+        checks.push({ task: "family", what: `in the family calendar: ${label(want)}`, ok: Boolean(match), got: match ? describe(match, snap) : near.length ? `only in Home: ${near.join("; ")}` : "nothing that day" });
+      }
+      for (const no of fam.out ?? []) {
+        const bad = family.filter((e) => fits(e, no));
+        checks.push({ task: "family", what: `not in the family calendar: ${label(no)}`, ok: !bad.length, got: bad.map((e) => describe(e, snap)).join("; ") || "nothing" });
+      }
+      for (const most of fam.atMost ?? []) {
+        const that = family.filter((e) => on(e, most.date) && (most.pupil === undefined || e.children.includes(snap.children[most.pupil].number)));
+        checks.push({
+          task: "family",
+          what: `at most ${most.max} ${most.max === 1 ? "entry" : "entries"} in the family calendar on ${most.date}${whose(most.pupil)}${most.note ? ` (${most.note})` : ""}`,
+          ok: that.length <= most.max,
+          got: that.map((e) => describe(e, snap)).join("; ") || "none",
+        });
+      }
     }
   }
   return { checks, events };

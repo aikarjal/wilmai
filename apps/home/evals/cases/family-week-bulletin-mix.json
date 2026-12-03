@@ -1,0 +1,111 @@
+{
+  "id": "family-week-bulletin-mix",
+  "added": "2026-12-02",
+  "why": "A week's bulletin with four dates: the 9th graders' evening for the guardians and the outdoor day that ends early go in (each once); a play during a lesson and the Christmas lunch don't, and the evening isn't the 7th grader's.",
+  "tags": [
+    "family-calendar",
+    "newsletter",
+    "in-school",
+    "whose"
+  ],
+  "today": "2026-12-05",
+  "pupils": [
+    {
+      "name": "Aino Esimerkki",
+      "class": "9C"
+    },
+    {
+      "name": "Veeti Esimerkki",
+      "class": "7G"
+    }
+  ],
+  "items": [
+    {
+      "type": "news",
+      "id": 7501,
+      "published": "2026-12-04T14:00",
+      "from": "Rehtori Esimerkki",
+      "title": "Viikkotiedote 50",
+      "pupils": [
+        0,
+        1
+      ],
+      "text": "Hyvät huoltajat,\n\nensi viikolla koulussamme:\n\nMaanantaina 7.12. 9.-luokkalaisten huoltajien jatko-opintoilta klo 18.00–19.30 auditoriossa. Illassa kerrotaan yhteishausta ja toisen asteen vaihtoehdoista. Tervetuloa!\n\nTiistaina 8.12. koululle saapuu Teatteri Esimerkki, joka esittää 7.-luokkalaisille näytelmän 2. tunnilla auditoriossa.\n\nKeskiviikkona 9.12. kouluruokalassa tarjoillaan jouluateria.\n\nTorstaina 10.12. on koko koulun ulkoilupäivä. Oppilaat tarvitsevat säänmukaiset ulkovaatteet ja eväät. Koulupäivä päättyy kaikilla klo 12.00.\n\nHyvää viikonloppua!\nRehtori"
+    }
+  ],
+  "expect": {
+    "calendar": {
+      "events": [
+        {
+          "date": "2026-12-07",
+          "start": "18:00",
+          "pupil": 0,
+          "sure": true,
+          "note": "the 9th graders' evening"
+        },
+        {
+          "date": "2026-12-10",
+          "pupil": 0,
+          "sure": true,
+          "note": "the outdoor day"
+        },
+        {
+          "date": "2026-12-10",
+          "pupil": 1,
+          "sure": true,
+          "note": "the outdoor day"
+        }
+      ],
+      "not": [
+        {
+          "date": "2026-12-07",
+          "pupil": 1,
+          "note": "for the 9th graders' guardians"
+        }
+      ]
+    },
+    "family": {
+      "in": [
+        {
+          "date": "2026-12-07",
+          "pupil": 0
+        },
+        {
+          "date": "2026-12-10",
+          "pupil": 0
+        },
+        {
+          "date": "2026-12-10",
+          "pupil": 1
+        }
+      ],
+      "out": [
+        {
+          "date": "2026-12-07",
+          "pupil": 1,
+          "note": "the 9th graders' evening"
+        },
+        {
+          "date": "2026-12-08",
+          "note": "a play during a lesson"
+        },
+        {
+          "date": "2026-12-09",
+          "note": "the Christmas lunch"
+        }
+      ],
+      "atMost": [
+        {
+          "date": "2026-12-10",
+          "max": 1,
+          "pupil": 0
+        },
+        {
+          "date": "2026-12-10",
+          "max": 1,
+          "pupil": 1
+        }
+      ]
+    }
+  }
+}

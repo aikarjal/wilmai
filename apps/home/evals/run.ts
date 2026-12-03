@@ -53,6 +53,10 @@ interface EvalConfig {
   readingModel: string;
   readingEffort?: "low" | "medium" | "high";
   escalateToSol?: boolean;
+  /** The Sol that reads the hard items (Settings.solModel); unset: the app's. */
+  solModel?: string;
+  /** The week's review of the family calendar (Settings.calendarReview); unset: off, so the family task shows the reading alone. */
+  review?: { model?: string; effort?: "none" | "low" | "medium" | "high"; unsure?: boolean; all?: boolean };
   /** Experiments with more of the decisions (Settings.lunaChecks): choices, fields, crossItem. */
   checks?: { choices?: boolean; fields?: boolean; crossItem?: boolean };
   matrix?: boolean;
@@ -88,6 +92,7 @@ const { overrideBridge } = await import("../src/wilma/transport.ts");
 const store = await import("../src/data/store.ts");
 const { DEFAULT_SETTINGS } = await import("../src/data/model.ts");
 const { runJev } = await import("../src/jev/runner.ts");
+const { REVIEW_EVERY_WEEK } = await import("../src/data/calendar-review.ts");
 const { runLuna, lunaBacklog } = await import("../src/luna/events.ts");
 const { READING_MODELS, costOf, totalUsage } = await import("../src/luna/client.ts");
 const { LOCAL_MODEL_PROFILES } = await import("../src/ai/config.ts");
@@ -97,6 +102,8 @@ for (const [name, cfg] of configs) {
   if (Boolean(cfg.localDecisions) !== Boolean(cfg.localReading)) throw new Error(`${name}: choose fully local or fully cloud intelligence; mixed providers are not supported.`);
   if (cfg.localProfile && !LOCAL_MODEL_PROFILES[cfg.localProfile]) throw new Error(`${name}: unknown local model profile ${cfg.localProfile}`);
   if (!cfg.localReading && !READING_MODELS[cfg.readingModel]) throw new Error(`${name}: not a reading model: ${cfg.readingModel} (${Object.keys(READING_MODELS).join(", ")})`);
+  if (cfg.solModel && !READING_MODELS[cfg.solModel]) throw new Error(`${name}: not a reading model: ${cfg.solModel} (${Object.keys(READING_MODELS).join(", ")})`);
+  if (cfg.review?.model && !READING_MODELS[cfg.review.model]) throw new Error(`${name}: not a reading model: ${cfg.review.model} (${Object.keys(READING_MODELS).join(", ")})`);
 }
 
 const OPENAI_KEY = process.env.OPENAI_API_KEY ?? "";
@@ -183,6 +190,23 @@ if (args.includes("--check")) {
         say(`calendar: not a regular expression: ${t}`);
       }
     }
+    const fam = c.expect.family;
+    for (const w of [...(fam?.in ?? []), ...(fam?.out ?? [])]) {
+      if (!isDate(w.date)) say(`family: a bad date ${w.date}`);
+      if (w.date < c.today) say(`family: ${w.date} is before today`);
+      if (w.pupil !== undefined && !c.pupils[w.pupil]) say(`family: no pupil ${w.pupil}`);
+      if (w.title !== undefined) {
+        try {
+          new RegExp(w.title, "i");
+        } catch {
+          say(`family: not a regular expression: ${w.title}`);
+        }
+      }
+    }
+    for (const m of fam?.atMost ?? []) {
+      if (!isDate(m.date) || !(m.max >= 0)) say(`family: atMost needs a date and a max (${m.date})`);
+      if (m.pupil !== undefined && !c.pupils[m.pupil]) say(`family: no pupil ${m.pupil}`);
+    }
     if (!Object.keys(c.expect).length) say("expects nothing");
   }
   const tagCount = new Map<string, number>();
@@ -234,6 +258,8 @@ async function runCase(
     jevBaseline: {},
     luna: {},
     usage: {},
+    // A network hiccup in an earlier case pauses AI for five minutes in the app; each case starts afresh instead.
+    openaiBlocked: null,
     local: { opened: {}, done: {} },
     settings: {
       ...DEFAULT_SETTINGS,
@@ -247,6 +273,8 @@ async function runCase(
       readingEffort: cfg.readingEffort ?? "low",
       readingStrategy: cfg.readingStrategy,
       escalateToSol: Boolean(cfg.escalateToSol),
+      solModel: cfg.solModel,
+      calendarReview: cfg.review ?? { off: true },
       lunaChecks: cfg.checks,
     },
   });
@@ -257,7 +285,7 @@ async function runCase(
   const state = store.getState();
   if (state.jevStatus.error) throw new Error(`Sorting stopped: ${state.jevStatus.error}`);
   if (state.lunaStatus.error) throw new Error(`Luna's reading stopped: ${state.lunaStatus.error}`);
-  const { checks, events } = scoreCase(c, { ...state, snapshot: snap });
+  const { checks, events } = scoreCase(c, { ...state, snapshot: snap, review: cfg.review ? { on: true, unsure: cfg.review.unsure, all: cfg.review.all ?? REVIEW_EVERY_WEEK } : undefined });
   // How each item was read (the tiered strategy's route): skipped, the rung it ended on, whether it went up.
   const routes = Object.values(store.getState().luna).map((r) => r.route ?? null);
   const usage = totalUsage(store.getState().usage);
@@ -308,7 +336,12 @@ function alignChecks(runs: Check[][]): { check: Check; per: (Check | undefined)[
 const checkId = (caseId: string, x: Check) => `${caseId} · ${x.task}: ${x.what}`;
 const pct = ({ ok, n }: { ok: number; n: number }) => (n ? `${Math.round((100 * ok) / n)} %` : "–");
 const quantile = (xs: number[], q: number) => (xs.length ? [...xs].sort((a, b) => a - b)[Math.min(xs.length - 1, Math.floor(xs.length * q))] : 0);
-const TASKS = ["triage", "action", "tone", "marks", "subjects", "homework", "calendar"] as const;
+const TASKS = ["triage", "action", "tone", "marks", "subjects", "homework", "calendar", "family"] as const;
+/**
+ * Tasks shown in their own column but not in "All": the family calendar has no review yet (docs/google-calendar-sync.md,
+ * "Only what's worth it"), so its checks are the bar to reach, not a regression.
+ */
+const APART = new Set<string>(["family"]);
 
 interface Summary {
   localRuntime?: typeof localStatus;
@@ -404,7 +437,7 @@ async function runConfig(name: string, cfg: EvalConfig): Promise<Summary> {
     cases: cases.length,
     repeat,
     checks: rates,
-    all: tally(() => true),
+    all: tally((e) => !APART.has(e.x.task)),
     byTask: Object.fromEntries(TASKS.map((t) => [t, tally((e) => e.x.task === t)])),
     byTag: Object.fromEntries(tags.map((t) => [t, tally((e) => e.tags.includes(t))])),
     costPerRun: runs.flat().reduce((sum, r) => sum + r.cost, 0) / repeat,
@@ -417,7 +450,7 @@ async function runConfig(name: string, cfg: EvalConfig): Promise<Summary> {
     const n = routes.length || 1;
     const share = (k: number) => `${Math.round((100 * k) / n)} %`;
     const ended = (rung: string) => routes.filter((r) => r.rungs[r.rungs.length - 1] === rung).length;
-    summary.routes = `skipped by the gate ${share(routes.filter((r) => !r.rungs.length).length)}, Luna low ${share(ended("gpt-6-luna/low"))}, Luna medium ${share(ended("gpt-6-luna/medium"))}, Sol ${share(ended("gpt-6.1-sol/low"))}, read twice ${share(routes.filter((r) => r.rungs.length > 1).length)}`;
+    summary.routes = `skipped by the gate ${share(routes.filter((r) => !r.rungs.length).length)}, Luna low ${share(ended("gpt-6-luna/low"))}, Luna medium ${share(ended("gpt-6-luna/medium"))}, Sol ${share(routes.filter((r) => /-sol\//.test(r.rungs[r.rungs.length - 1] ?? "")).length)}, read twice ${share(routes.filter((r) => r.rungs.length > 1).length)}`;
   }
 
   // Against the baseline: a check that passes clearly less often than it did (by more than a run in three) is worse.

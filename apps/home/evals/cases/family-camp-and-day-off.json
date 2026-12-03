@@ -1,0 +1,110 @@
+{
+  "id": "family-camp-and-day-off",
+  "added": "2026-12-02",
+  "why": "A class camp over three days, a day off for the campers after it, and a signed form back by a date (all three are in the real family calendar: the camp as one entry, the day off, the form's deadline). The sibling in another class gets none of it.",
+  "tags": [
+    "family-calendar",
+    "range",
+    "holiday",
+    "deadline",
+    "step",
+    "whose"
+  ],
+  "today": "2026-04-20",
+  "pupils": [
+    {
+      "name": "Aino Esimerkki",
+      "class": "9C"
+    },
+    {
+      "name": "Veeti Esimerkki",
+      "class": "7G"
+    }
+  ],
+  "items": [
+    {
+      "type": "message",
+      "id": 7701,
+      "sent": "2026-04-20T15:10",
+      "from": "Luokanvalvoja Esimerkki (LVE)",
+      "subject": "7G:n leirikoulu 11.–13.5.",
+      "pupils": [
+        1
+      ],
+      "text": "Hyvät 7G:n huoltajat,\n\n7G lähtee leirikouluun Nuuksioon maanantaista 11.5. keskiviikkoon 13.5. Lähdemme koululta maanantaina klo 9.00 ja palaamme keskiviikkona noin klo 15. Torstai 14.5. on leirikoululaisille vapaapäivä.\n\nPalauttakaa allekirjoitettu leirikoululupa ja terveystietolomake luokanvalvojalle viimeistään perjantaina 24.4. Varusteluettelo tulee myöhemmin erikseen.\n\nYstävällisin terveisin\nLuokanvalvoja"
+    }
+  ],
+  "expect": {
+    "action": [
+      {
+        "item": 7701,
+        "deadline": "2026-04-24"
+      }
+    ],
+    "calendar": {
+      "events": [
+        {
+          "date": "2026-05-11",
+          "endDate": "2026-05-13",
+          "kind": [
+            "trip",
+            "event"
+          ],
+          "pupil": 1,
+          "sure": true,
+          "note": "the camp"
+        },
+        {
+          "date": "2026-05-14",
+          "kind": [
+            "holiday",
+            "schedule"
+          ],
+          "pupil": 1,
+          "sure": true,
+          "note": "the day off after the camp"
+        }
+      ],
+      "atMost": [
+        {
+          "date": "2026-05-12",
+          "max": 1,
+          "pupil": 1,
+          "note": "the camp is one entry"
+        }
+      ]
+    },
+    "family": {
+      "in": [
+        {
+          "date": "2026-05-11",
+          "pupil": 1,
+          "note": "the camp"
+        },
+        {
+          "date": "2026-05-13",
+          "pupil": 1,
+          "note": "the camp's last day"
+        },
+        {
+          "date": "2026-05-14",
+          "pupil": 1,
+          "note": "the day off"
+        },
+        {
+          "date": "2026-04-24",
+          "pupil": 1,
+          "kind": "deadline",
+          "note": "the signed forms back"
+        }
+      ],
+      "atMost": [
+        {
+          "date": "2026-05-12",
+          "max": 1,
+          "pupil": 1
+        }
+      ]
+    }
+  }
+}

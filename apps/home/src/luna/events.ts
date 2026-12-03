@@ -21,10 +21,11 @@ import { accountScope, getState, setState } from "../data/store";
 import { noteGroups } from "../data/feed";
 import { awaitingReply, intelligenceOn, pupilName, viewerOf, type LunaEvent, type LunaRecord, type Snapshot, type Viewer } from "../data/model";
 import { addDays, dateOf, dayNameLongEn, longDateEn, today } from "../data/dates";
-import { LUNA, LunaError, READING_EFFORT, countItem, decide, openAIBlockedMessage, openAIReach, openAIReady, readingModel, respond, type DecisionQuestion } from "./client";
+import { LUNA, LunaError, READING_EFFORT, countItem, decide, openAIBlockedMessage, openAIReach, openAIReady, readingModel, respond, solModel, type DecisionQuestion } from "./client";
 import { saveCompareReport } from "./compare";
 import { runLinks } from "./links";
 import { runSubjects } from "./subjects";
+import { runReview } from "./review";
 import { localReading, providerIdentity, usesLocalAI } from "../ai/config";
 import { releaseLocalModels } from "../ai/ollama";
 import { runJev } from "../jev/runner";
@@ -33,8 +34,12 @@ import { hash } from "../data/hash";
 import { runTranslations } from "../data/translations";
 import { aboutShown } from "../data/logins";
 
-/** The reading's version: a change here reads everything again. */
-export const LUNA_EVENTS = "luna-reading@5";
+/**
+ * The reading's version: a change here reads the messages and bulletins again (notes go by LUNA_NOTE_EXAMS).
+ * @6 (2 Dec 2026): the calendar question counts an evening for the guardians of the pupil's class or grade; whose is
+ * asked with the event's time and the school's words; a new question asks whether it changes the family's day.
+ */
+export const LUNA_EVENTS = "luna-reading@6";
 /** Only notes need rereading for the new relative-lesson instruction. */
 const LUNA_NOTE_EXAMS = "luna-note-exams@1";
 const DAYS_BACK = 120;
@@ -271,7 +276,7 @@ interface Rung {
 const ladder = (): Rung[] => [
   { model: LUNA, effort: "low" },
   { model: LUNA, effort: "medium" },
-  ...(getState().settings.escalateToSol ? [{ model: "gpt-6.1-sol", effort: "low" as const }] : []),
+  ...(getState().settings.escalateToSol ? [{ model: solModel(), effort: "low" as const }] : []),
 ];
 
 /** The thresholds the eval suite tunes. */
@@ -406,11 +411,14 @@ async function check(src: LunaSource, read: Read, critic: boolean): Promise<numb
             : `Event E${i}: "${e.title}" on ${when(e, !fields)}, from the words "${e.quote}". Does the text say it is on that date${e.start && !fields ? " and at that time" : ""}? ${relative}`,
         };
     // Is it the family's: yes or no. (Asked as a choice among kinds of thing, "the family's" lost probability to its
-    // neighbours: a pupil's own make-up exam to "if needed", a grade's info evening to "optional".)
+    // neighbours: a pupil's own make-up exam to "if needed", a grade's info evening to "optional".) For a guardian, an
+    // evening for the guardians of the pupil's class or grade is the family's too: asked only about "a day its pupil
+    // takes part in", the decisions said no to "Huoltajien jatko-opintoilta" (2 Dec 2026, family-week-bulletin-mix).
+    const forGuardians = src.reader === "student" ? "" : ", or a parents' evening or an info evening for the guardians of the pupil's class or grade";
     const calendar: DecisionQuestion = {
       type: "predicate",
       name: `calendar_${i}`,
-      instructions: `Event E${i}: "${e.title}" on ${when(e)}. Is it something a family puts in its calendar: a day its pupil takes part in or must know (an exam, a trip, an event, a holiday, a changed school day, a deadline)? No if it is only a possible day for whoever needs it (make-up exam days, open hours), school going on as usual (the first day after a holiday), something cancelled or moved away from that day, or a mention of something past.`,
+      instructions: `Event E${i}: "${e.title}" on ${when(e)}. Is it something a family puts in its calendar: a day its pupil takes part in or must know (an exam, a trip, an event, a holiday, a changed school day, a deadline)${forGuardians}? No if it is only a possible day for whoever needs it (make-up exam days, open hours), school going on as usual (the first day after a holiday), something cancelled or moved away from that day, or a mention of something past.`,
     };
     // With choices: is it only for those who choose to join? Asked on its own, it can only make the event a suggestion.
     const optional: DecisionQuestion[] = choices
@@ -422,14 +430,15 @@ async function check(src: LunaSource, read: Read, critic: boolean): Promise<numb
           },
         ]
       : [];
-    // Whose: a question a pupil, or (choices, two or more pupils) one choice among them.
+    // Whose: a question a pupil, or (choices, two or more pupils) one choice among them. With its time and the school's
+    // words: one bulletin's same-titled events at each grade's own time were told apart only by those (2 Dec 2026).
     const whose: DecisionQuestion[] =
       choices && src.pupils.length > 1
         ? [
             {
               type: "choice",
               name: `whose_${i}`,
-              instructions: `Event E${i}: "${e.title}" on ${when(e, false)}. Whose is it? ${WHOSE_RULE}`,
+              instructions: `Event E${i}: "${e.title}" on ${when(e)}, from the words "${e.quote}". Whose is it? ${WHOSE_RULE}`,
               choices: [
                 ...src.pupils.map((p) => ({ value: `only_${p.number}`, description: `Only ${p.label} (or their guardians)` })),
                 { value: "all", description: `All of them: ${src.pupils.map((p) => p.label).join(", ")}` },
@@ -440,8 +449,24 @@ async function check(src: LunaSource, read: Read, critic: boolean): Promise<numb
         : src.pupils.map((p, k) => ({
             type: "predicate" as const,
             name: `whose_${i}_${k}`,
-            instructions: `Event E${i}: "${e.title}" on ${when(e)}. Is it for ${p.label} or their guardians? ${WHOSE_RULE}`,
+            instructions: `Event E${i}: "${e.title}" on ${when(e)}, from the words "${e.quote}". Is it for ${p.label} or their guardians? ${WHOSE_RULE}`,
           }));
+    // Does it change the family's day or need something from home? An exam always does (it needs preparing), and so
+    // does a deadline (a step). A no keeps it in Home's calendar and out of the family's (unless the parent wants
+    // things during the school day). Its examples come from what a family's own calendar kept and left out (2 Dec 2026).
+    const family: DecisionQuestion[] =
+      deadline || e.kind === "exam"
+        ? []
+        : [
+            {
+              type: "predicate",
+              name: `family_${i}`,
+              instructions:
+                src.reader === "student"
+                  ? `Event E${i}: "${e.title}" on ${when(e)}, from the words "${e.quote}". Does it change the pupil's day or need something from them: away from school, even within school hours (a trip, a visit, a camp, work experience), at school at other hours (a first school day, a shortened day), a day off, a school day on a Saturday, a whole day unlike an ordinary school day (a sports day, a theme day), a party or celebration at school (not just a meal), a slot of their own (an exam, a school photo, a meeting with the teacher), an evening they take part in, or something to bring, prepare, pay, sign or return? No if it is part of their ordinary school day at school and needs nothing from them (a reading hour, a visitor or a performance during a lesson, a lunch, the teachers' meeting, or a lesson of the timetable held somewhere else, like PE at a field or a beach), or an open invitation outside school hours to a concert, show or fair anyone may come to (tickets on sale), unless the text says the pupil performs in it. A show or concert the class goes to during the school day is a trip.`
+                  : `Event E${i}: "${e.title}" on ${when(e)}, from the words "${e.quote}". Does it change the family's day or need something from home: the pupil away from school, even within school hours (a trip, a visit, a camp, work experience), at school at other hours (a first school day, a shortened day), a day off, a school day on a Saturday, a whole day unlike an ordinary school day (a sports day, a theme day), a party or celebration at school (not just a meal), a slot of the pupil's own (an exam, a school photo, a meeting with the teacher), an evening or an event for the guardians of the pupil's class or grade, or something to bring, prepare, pay, sign or return? No if it is part of the pupil's ordinary school day at school and needs nothing from home (a reading hour, a visitor or a performance during a lesson, a lunch, the teachers' meeting, or a lesson of the timetable held somewhere else, like PE at a field or a beach), or an open invitation outside school hours to a concert, show or fair anyone may come to (tickets on sale), unless the text says the pupil performs in it. A show or concert the class goes to during the school day is a trip.`,
+            },
+          ];
     // Fields: the time and the kind on their own.
     const extra: DecisionQuestion[] = [];
     if (fields && e.start)
@@ -452,7 +477,7 @@ async function check(src: LunaSource, read: Read, critic: boolean): Promise<numb
       });
     if (fields && !deadline)
       extra.push({ type: "choice", name: `kind_${i}`, instructions: `Event E${i}: "${e.title}" on ${when(e, false)}, from the words "${e.quote}". What is it?`, choices: KIND_CHOICES });
-    return [date, calendar, ...optional, ...whose, ...extra];
+    return [date, calendar, ...optional, ...whose, ...family, ...extra];
   });
   if (nextLessonExam) questions.push({
     type: "predicate",
@@ -523,6 +548,7 @@ async function check(src: LunaSource, read: Read, critic: boolean): Promise<numb
       e.pDate = p(`date_${i}`);
       e.pCalendar = p(`calendar_${i}`);
     }
+    if (answers[`family_${i}`]?.type === "predicate") e.pFamily = p(`family_${i}`);
     if (fields && e.start) {
       e.pTime = p(`time_${i}`);
       if (e.pTime < 0.5) {
@@ -630,7 +656,7 @@ async function readSource(src: LunaSource, hash: string): Promise<LunaRecord> {
     // The gate, then one reading: Luna at medium, or Sol for the hard ones (many dates, by class, a table) when allowed.
     if (g.dated < TIERS.skip && g.step < TIERS.skip) return done({ events: [], action: null, dropped: 0 }, "none", { gate: g, rungs: [], why: "gate: no dates, no step" });
     const hard = g.many >= TIERS.many && getState().settings.escalateToSol;
-    const rung: Rung = hard ? { model: "gpt-6.1-sol", effort: "low" } : { model: LUNA, effort: "medium" };
+    const rung: Rung = hard ? { model: solModel(), effort: "low" } : { model: LUNA, effort: "medium" };
     const read = await extract(src, rung);
     checkScope();
     await check(src, read, false);
@@ -683,10 +709,14 @@ export function lunaBacklog(): { src: LunaSource; h: string }[] {
 
 let running: Promise<void> | null = null;
 
-/** After the items are read: the items together (what later ones say about earlier events), then the subjects (luna/subjects.ts). */
+/**
+ * After the items are read: the items together (what later ones say about earlier events), the subjects
+ * (luna/subjects.ts), then the week's review of what goes to the family calendar (luna/review.ts).
+ */
 async function afterReading() {
   await runLinks();
   await runSubjects();
+  await runReview();
 }
 
 /** Read what's waiting, a few at a time, when there's a key. */

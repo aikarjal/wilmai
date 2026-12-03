@@ -22,8 +22,12 @@ import { noteExamEvent } from "./note-exams";
 
 export type CalKind = "exam" | "event" | "trip" | "holiday" | "schedule" | "deadline";
 export const CAL_KIND_ORDER: CalKind[] = ["exam", "event", "trip", "holiday", "schedule", "deadline"];
-/** What goes to the family calendar until the parent says otherwise: all but deadlines (those are tasks, in the Inbox). */
-export const DEFAULT_KINDS: Record<CalKind, boolean> = { exam: true, event: true, trip: true, holiday: true, schedule: true, deadline: false };
+/**
+ * What goes to the family calendar until the parent says otherwise: every kind. Deadlines too since 2 Dec 2026: a
+ * family's own calendar keeps the dates of its steps (a form back, an application, a piece of work handed in); a step
+ * marked done leaves it (goesToCalendar).
+ */
+export const DEFAULT_KINDS: Record<CalKind, boolean> = { exam: true, event: true, trip: true, holiday: true, schedule: true, deadline: true };
 
 export interface CalEvent {
   /** From the source, the same every time (the calendar it's written to is kept by it). */
@@ -56,6 +60,13 @@ export interface CalEvent {
   confidence?: number;
   /** The keys of the same event from other sources (a twin, a repeat), so the parent's word on any of them counts. */
   aliases?: string[];
+  /**
+   * Read from a message and part of the pupil's ordinary school day, needing nothing from home (LunaEvent.pFamily under
+   * 0.5): Home's calendar shows it, the family calendar only if the parent wants (CalendarLocal.duringSchool) or added it.
+   */
+  duringSchool?: boolean;
+  /** A deadline whose message the parent marked done: it leaves the family calendar. */
+  done?: boolean;
 }
 
 export type CalSource = { kind: "day"; child: string; date: string; start: string | null } | { kind: "item"; key: string; line: string | null };
@@ -256,6 +267,7 @@ export function calendarEvents(
           itemKey: item.key,
           source: { kind: "item", key: item.key, line: null },
           sure: true,
+          done: item.done,
         });
       }
     }
@@ -264,10 +276,10 @@ export function calendarEvents(
   // 2. Messages, bulletins and teachers' lesson notes, as Luna read them.
   // Each source with what tells its exam from Wilma's own: a message's sender, a note's lesson (subject codes).
   // `said`: when the school said it (a message's time, a note's lesson), for which of two sources of one event comes first.
-  const read: { key: string; said: string; children: string[]; detail: string; source: (line: string | null) => CalSource; from?: string | null; subjects?: string[]; nextExam?: LunaEvent }[] = [];
+  const read: { key: string; said: string; children: string[]; detail: string; source: (line: string | null) => CalSource; from?: string | null; subjects?: string[]; nextExam?: LunaEvent; done?: boolean }[] = [];
   for (const item of items) {
     if (!item.text || item.kind === "note" || item.awaitingReply || !item.children.some(wanted)) continue;
-    read.push({ key: item.key, said: item.at.toISOString(), children: order(item.children.filter(wanted)), detail: item.title, source: (line) => ({ kind: "item", key: item.key, line }), from: item.from });
+    read.push({ key: item.key, said: item.at.toISOString(), children: order(item.children.filter(wanted)), detail: item.title, source: (line) => ({ kind: "item", key: item.key, line }), from: item.from, done: item.done });
   }
   for (const child of kids) {
     for (const note of noteGroups(child.number, snap.perChild[child.number]?.notes ?? [])) {
@@ -350,6 +362,9 @@ export function calendarEvents(
         sure: ev.pDate >= T.sureDate && ev.pCalendar >= T.sureCalendar && (ev.pOptional ?? 0) < 0.5,
         confidence: Math.min(ev.pDate, ev.pCalendar),
         origin: { key: src.key, quote: ev.quote },
+        // Part of the ordinary school day (an exam and a deadline always count).
+        ...(ev.kind !== "exam" && ev.kind !== "deadline" && ev.pFamily !== undefined && ev.pFamily < 0.5 ? { duringSchool: true } : {}),
+        ...(ev.kind === "deadline" && src.done ? { done: true } : {}),
       });
       const added = events[events.length - 1];
       byId.set(id, [...(byId.get(id) ?? []), added]);
@@ -366,6 +381,8 @@ export function calendarEvents(
   const into = (keeper: CalEvent, e: CalEvent) => {
     keeper.children = order([...new Set([...keeper.children, ...e.children])]);
     keeper.sure ||= e.sure;
+    // Either source saying it changes the family's day is enough.
+    if (!e.duringSchool) delete keeper.duringSchool;
     events.splice(events.indexOf(e), 1);
   };
   for (const { e, of } of repeated) {
@@ -399,13 +416,15 @@ export function calendarEvents(
     }
     twin.children = order([...new Set([...twin.children, ...e.children])]);
     twin.sure ||= e.sure;
+    if (!e.duringSchool) delete twin.duringSchool;
     twin.aliases = [...(twin.aliases ?? []), e.key, ...(e.aliases ?? [])];
   }
   // 4. The parent's word, on any of the event's keys.
   return merged
     .flatMap((e) => {
       const word = calendarDecision(e, local);
-      return word === "no" ? [] : [word === "yes" ? { ...e, sure: true } : e];
+      // The parent's "add" puts it in the family calendar, a thing during the school day too.
+      return word === "no" ? [] : [word === "yes" ? { ...e, sure: true, duringSchool: false } : e];
     })
     .sort((a, b) => (a.date + (a.start ?? "")).localeCompare(b.date + (b.start ?? "")));
 }
@@ -449,8 +468,11 @@ export function calendarTitle(e: CalEvent, family: Child[]): string {
 /** An event without a time is for the whole day (an exam goes in at its lesson's time). */
 export const allDay = (e: CalEvent): boolean => !e.start;
 
-/** Whether an event goes to the family calendar: its kind is on, and it's sure (a suggestion waits for the parent). */
+/**
+ * Whether an event goes to the family calendar: its kind is on, and it's sure (a suggestion waits for the parent); not
+ * a thing during the school day unless the parent wants those, and not a deadline the parent marked done.
+ */
 export function goesToCalendar(e: CalEvent, local: CalendarLocal | undefined): boolean {
   const on = local?.kinds[e.kind] ?? DEFAULT_KINDS[e.kind];
-  return Boolean(on) && e.sure;
+  return Boolean(on) && e.sure && !(e.duringSchool && !local?.duringSchool) && !(e.kind === "deadline" && e.done);
 }

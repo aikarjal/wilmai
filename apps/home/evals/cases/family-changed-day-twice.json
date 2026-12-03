@@ -1,0 +1,84 @@
+{
+  "id": "family-changed-day-twice",
+  "added": "2026-12-02",
+  "why": "A later start told twice: in the week's bulletin, and the day before in the class teacher's reminder with other words. The family calendar gets one entry for it per child, not two.",
+  "tags": [
+    "family-calendar",
+    "cross-item",
+    "duplicate",
+    "newsletter"
+  ],
+  "today": "2026-12-03",
+  "pupils": [
+    {
+      "name": "Aino Esimerkki",
+      "class": "9C"
+    },
+    {
+      "name": "Veeti Esimerkki",
+      "class": "7G"
+    }
+  ],
+  "items": [
+    {
+      "type": "news",
+      "id": 7201,
+      "published": "2026-11-30T08:00",
+      "from": "Rehtori Esimerkki",
+      "title": "Viikkotiedote 49",
+      "pupils": [
+        0,
+        1
+      ],
+      "text": "Hyvät huoltajat,\n\ntällä viikolla:\n\nPerjantaina 4.12. vietämme koko koulun itsenäisyyspäivän juhlaa. Koulupäivä alkaa kaikilla klo 9.00 juhlalla liikuntasalissa ja päättyy klo 12.15. Ruokailu on juhlan jälkeen.\n\nKoulun kirjasto on kiinni koko viikon inventaarion takia.\n\nHyvää viikkoa!\nRehtori"
+    },
+    {
+      "type": "message",
+      "id": 7202,
+      "sent": "2026-12-03T08:00",
+      "from": "Luokanvalvoja Esimerkki (LVE)",
+      "subject": "Huomisesta",
+      "pupils": [
+        1
+      ],
+      "text": "Hei 7G:n huoltajat!\n\nMuistutuksena, että huomenna perjantaina koulu alkaa vasta yhdeksältä, kun aloitamme päivän itsenäisyyspäivän juhlalla. Juhlavaatetus on toivottavaa. Päivä päättyy 12.15.\n\nTerveisin luokanvalvoja"
+    }
+  ],
+  "expect": {
+    "calendar": {
+      "events": [
+        {
+          "date": "2026-12-04",
+          "sure": true,
+          "pupil": 1,
+          "note": "the later start"
+        }
+      ]
+    },
+    "family": {
+      "in": [
+        {
+          "date": "2026-12-04",
+          "pupil": 0
+        },
+        {
+          "date": "2026-12-04",
+          "pupil": 1
+        }
+      ],
+      "atMost": [
+        {
+          "date": "2026-12-04",
+          "max": 1,
+          "pupil": 1,
+          "note": "the bulletin and the reminder are one change"
+        },
+        {
+          "date": "2026-12-04",
+          "max": 1,
+          "pupil": 0
+        }
+      ]
+    }
+  }
+}

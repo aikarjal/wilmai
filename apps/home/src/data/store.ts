@@ -767,6 +767,14 @@ export function setCalendarKind(kind: string, on: boolean) {
   });
 }
 
+/** Things during the school day that need nothing from home: to the family calendar too, or only in Home. */
+export function setCalendarDuringSchool(on: boolean) {
+  setState((s) => {
+    const calendar = s.local.calendar ?? { decisions: {}, kinds: {} };
+    return { local: { ...s.local, calendar: { ...calendar, duringSchool: on } } };
+  });
+}
+
 /** Count a subject in a child's school hours again, or leave it out (only in this app). */
 export function setLeftOut(child: string, subject: string, out: boolean) {
   setState((s) => {

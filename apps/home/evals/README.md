@@ -22,6 +22,15 @@ code the app runs, then checks what the app would show:
   must be there (date, time, kind, whose, in the calendar or only
   suggested), days that must stay empty (for everyone, or for one pupil),
   titles that mustn't appear, and how long an event may be.
+- **family**: the family calendar, what the sync writes to the parent's
+  own calendar (the sure events of the kinds on by default, without the
+  things during the school day that need nothing from home). The bar is
+  higher: what must be there and what mustn't, and at most so many entries
+  on a day (one for a day's programme, one for a change two items tell of).
+  Its column isn't in "All": the family calendar has no review yet
+  (`docs/google-calendar-sync.md`), so it shows the bar still to reach.
+  The private cases tagged `family-truth` take their answer from what the
+  family's own calendar kept and left out in those weeks.
 
 ## Configurations
 
@@ -37,12 +46,20 @@ strategy (one pass, or a Decisions gate first). They're named in
 | `gated` | a Decisions gate skips items with no date or step; Luna medium reads the rest |
 | `gated-sol` | the same, and Sol reads the items the gate calls hard |
 | `sol` | Sol 6.1 reads every item |
+| `sol-6.2` | Sol 6.2 reads every item |
+| `gated-sol-6.2` | the gate; Luna medium, and Sol 6.2 for the hard items |
+| `checks-all-sol-6.2` | the app's checks, with Sol 6.2 reading every item |
 | `tiered` | the gate, Luna low, a critic, Luna medium when unsure |
 | `jev-decides` | Jev decides instead of the Decisions endpoint (needs `JEV_API_KEY`) |
 | `choices` | Luna medium; a date asked as a choice among nearby days (the decisions may move it), whose as one choice among the pupils, and "only for those who choose to join" asked on its own (a suggestion at most) |
 | `fields` | Luna medium; the time, the step's deadline and the kind each checked on its own (a doubted time or deadline is cleared) |
 | `cross` | Luna medium; each later item asked about earlier items' events: cancelled, moved, or the same event again |
 | `checks-all` | all three: **the app's default** |
+| `review-sol` | the app's checks, then the week's review of the family calendar by Sol 6.1 (low) |
+| `review-sol-unsure` | the same, and weeks with an entry the reading was less sure of |
+| `review-sol-6.2` | the review by Sol 6.2 |
+| `review-luna` | the review by Luna (medium), the cheap one |
+| `review-luna-all`, `review-sol-6.2-all` | every week with an entry read from a message reviewed, not only weeks with two entries on a day (`review-luna-all` is the app's default since 3 Dec 2026) |
 
 `"matrix": true` puts a config in `--matrix`. **A new model is a new
 entry** (its id and prices in `READING_MODELS`, `src/luna/client.ts`), and
@@ -156,6 +173,34 @@ It projects a single-pass month's cost from the family's last 30 days
 monthly budget (default $2; adjustable from $1 to $5). Rereading and additional calls are excluded; this
 benchmark does not establish typical monthly spending. User-facing
 guidance is to plan for a few euros a month, depending on usage.
+
+## The family calendar on a real term
+
+`family-truth.ts` reads the family's real messages and bulletins (the same
+export) with a config's settings, runs the week's review when the config has
+one, and compares what would go to the family calendar with the school
+entries of the family's own calendar
+(`evals/private/truth/family-calendar.json`, by hand from the Google
+calendar: what the OpenClaw job and the parent put there, hobbies, health and
+travel left out). It shows how much of the calendar Home finds, how many of
+Home's entries the calendar has, what only Home has (noise, or a miss of the
+calendar's) and what Home has twice. The export has no exam list or
+timetable, so most exams aren't there to find. Everything stays on this
+computer.
+
+```bash
+op run --env-file evals/keys.env -- pnpm family-truth --classes Aino=9C,Veeti=7G --config checks-all,review-sol
+```
+
+A second term (the spring) has its own export and answer key in
+`evals/private/truth/`: the app keeps a message's text only from the last
+months, so the spring's messages were fetched once with the CLI (with the
+app closed, as Wilma allows one session) and kept there. `--label` keeps its
+reports apart, `--repeat 3` averages three runs:
+
+```bash
+op run --env-file evals/keys.env -- pnpm family-truth --label spring --material evals/private/truth/spring-material.json --truth evals/private/truth/family-calendar-spring.json --classes Aino=8C,Veeti=6 --config checks-all,review-luna --repeat 3
+```
 
 ## Adding a case
 

@@ -301,6 +301,8 @@ export const SV_COMMON: Record<string, string> = {
   "+{n} more": "+{n} till",
   "Nothing for the calendar this day.": "Inget för kalendern den här dagen.",
   "All day": "Hela dagen",
+  "Things during the school day that need nothing from you": "Saker under skoldagen som inte kräver något av dig",
+  "During the school day: only in Home": "Under skoldagen: bara i Home",
   "Not to the calendar": "Inte till kalendern",
   "From Wilma, via WilmAI Home": "Från Wilma via WilmAI Home",
   Add: "Lägg till",

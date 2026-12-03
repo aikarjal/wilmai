@@ -12,8 +12,10 @@
  */
 import { useEffect, useMemo, useState } from "react";
 import { loadWeek } from "../data/engine";
-import { getState, setCalendarDecision, setCalendarKind, useApp } from "../data/store";
+import { getState, setCalendarDecision, setCalendarDuringSchool, setCalendarKind, useApp } from "../data/store";
 import { forChildren, type FeedItem } from "../data/feed";
+import { REVIEW_EVERY_WEEK, familyEntries } from "../data/calendar-review";
+import { reviewOn } from "../data/calendar-sync";
 import { CAL_KIND_ORDER, DEFAULT_KINDS, allDay, calendarDecision, calendarEvents, calendarPanelSource, calendarTitle, goesToCalendar, type CalEvent, type CalKind, type CalSource } from "../data/calendar";
 import { addDays, dayName, dayWithDate, daysBetween, isoWeek, mondayOf, shortDate, today, weekday } from "../data/dates";
 import { knownLessons, lessonKey } from "../data/schedule";
@@ -78,7 +80,9 @@ export function Calendar({ feed }: { feed: FeedItem[] }) {
   // The grid is the family calendar as it will be: the kinds that go there, and suggestions (outlined) of those.
   const shown = events.filter(kindOn);
   const suggestions = ahead.filter((e) => !e.sure && kindOn(e));
-  const coming = ahead.filter((e) => goesToCalendar(e, local) && e.date <= addDays(now, 27));
+  const settings = useApp((s) => s.settings);
+  // As the week's review leaves them (a joined entry once; read entries of a week waiting for its review wait).
+  const coming = familyEntries(ahead, local, { on: reviewOn(settings), today: now, unsure: settings.calendarReview?.unsure, all: settings.calendarReview?.all ?? REVIEW_EVERY_WEEK }).entries.filter((e) => e.date <= addDays(now, 27));
   const weeks: string[][] = [];
   for (let monday = gridStart; monday <= gridEnd; monday = addDays(monday, 7)) weeks.push([0, 1, 2, 3, 4, 5, 6].map((i) => addDays(monday, i)));
 
@@ -214,6 +218,14 @@ function CalendarSettings({ ahead }: { ahead: CalEvent[] }) {
           );
         })}
       </div>
+      <label className="cal-kind cal-school-day">
+        <input type="checkbox" checked={Boolean(local?.duringSchool)} onChange={(ev) => setCalendarDuringSchool(ev.target.checked)} />
+        <span>{t("Things during the school day that need nothing from you")}</span>
+        <small>{(() => {
+          const n = ahead.filter((e) => e.sure && e.duringSchool && (local?.kinds[e.kind] ?? DEFAULT_KINDS[e.kind])).length;
+          return n ? t("{n} coming", { n }) : t("none coming");
+        })()}</small>
+      </label>
       <p className="cal-sync-note">
         <Icon name="calendar" /> {t("Google Calendar comes next: these go to a calendar of their own in your Google account, kept up to date, and removed when Wilma drops them.")}
       </p>
@@ -294,6 +306,7 @@ function MonthGrid({
 }) {
   const w = useWilma();
   const now = today();
+  const local = useApp((s) => s.local.calendar);
   const colorOf = (e: CalEvent) => (e.children.length === 1 ? `c${(snap.children.find((c) => c.number === e.children[0])?.color ?? 0) % 16}` : "shared");
   const onDay = (d: string) => shown.filter((e) => e.date <= d && (e.endDate ?? e.date) >= d);
 
@@ -355,7 +368,7 @@ function MonthGrid({
                 <button
                   type="button"
                   key={p.e.key}
-                  className={`cal-bar ${colorOf(p.e)} k-${p.e.kind}${allDay(p.e) ? "" : " timed"}${p.e.sure ? "" : " suggested"}${p.before ? " before" : ""}${p.after ? " after" : ""}${(p.e.endDate ?? p.e.date) < now ? " past" : ""}`}
+                  className={`cal-bar ${colorOf(p.e)} k-${p.e.kind}${allDay(p.e) ? "" : " timed"}${p.e.sure ? (goesToCalendar(p.e, local) ? "" : " home-only") : " suggested"}${p.before ? " before" : ""}${p.after ? " after" : ""}${(p.e.endDate ?? p.e.date) < now ? " past" : ""}`}
                   style={{ gridColumn: `${p.from + 1} / ${p.to + 2}`, gridRow: p.lane + 2 }}
                   aria-pressed={openedEvent === p.e.key}
                   onClick={() => onOpen(p.e)}
@@ -385,6 +398,8 @@ function EventLine({ e, snap, onOpen, withDate = false }: { e: CalEvent; snap: S
   const kids = e.children.map((n) => snap.children.find((c) => c.number === n)).filter((c) => c !== undefined);
   const decided = calendarDecision(e, local);
   const syncs = goesToCalendar(e, local);
+  // Part of the school day, kept out of the family calendar: the parent can still add it.
+  const schoolDay = !syncs && Boolean(e.duringSchool) && Boolean(local?.kinds[e.kind] ?? DEFAULT_KINDS[e.kind]);
   const time = e.start ? (e.end ? `${e.start}–${e.end}` : e.start) : null;
   const span = e.endDate ? `${shortDate(e.date)}–${shortDate(e.endDate)}` : null;
   const facts = [withDate ? (span ?? time) : (span ?? time ?? t("All day")), kindOne(e.kind), kids.length > 1 ? kids.map((c) => c.first).join(", ") : null, w(e.detail)];
@@ -409,7 +424,12 @@ function EventLine({ e, snap, onOpen, withDate = false }: { e: CalEvent; snap: S
         </p>
       ) : decided === "yes" || !syncs ? (
         <p className="cal-line-act">
-          {syncs ? null : <span className="chip">{t("Not to the calendar")}</span>}
+          {syncs ? null : <span className="chip">{schoolDay ? t("During the school day: only in Home") : t("Not to the calendar")}</span>}
+          {schoolDay ? (
+            <button type="button" className="btn btn-quiet btn-sm" onClick={() => setCalendarDecision(e, "yes")}>
+              <Icon name="check" /> {t("Add")}
+            </button>
+          ) : null}
           {decided === "yes" ? (
             <button type="button" className="linkish" onClick={() => setCalendarDecision(e, null)}>
               {t("Undo")}

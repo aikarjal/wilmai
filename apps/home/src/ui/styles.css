@@ -1418,6 +1418,7 @@ button.gt-term[aria-pressed="true"], button.gt-now[aria-pressed="true"] { color:
 .cal-kinds { display: flex; flex-wrap: wrap; gap: 8px; margin: 6px 0 10px; }
 .cal-kind { display: inline-flex; align-items: center; gap: 8px; padding: 6px 12px 6px 8px; border: 1px solid var(--rule); border-radius: 10px; background: var(--sheet); cursor: pointer; font-size: 14px; }
 .cal-kind small { color: var(--ink-3); font-size: 12px; }
+.cal-school-day { margin: 0 0 10px; }
 .cal-sync-note { display: flex; gap: 8px; align-items: flex-start; margin: 0; color: var(--ink-2); font-size: 13px; }
 .cal-sync-note .icon { width: 16px; height: 16px; flex: none; margin-top: 1px; color: var(--ink-3); }
 
@@ -1455,6 +1456,8 @@ button.gt-term[aria-pressed="true"], button.gt-now[aria-pressed="true"] { color:
 .cal-bar.timed[aria-pressed="true"] { box-shadow: inset 3px 0 0 var(--c), inset 0 0 0 2px var(--c); }
 .cal-bar.suggested { background: none; box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--c) 45%, transparent); }
 .cal-bar.suggested[aria-pressed="true"] { box-shadow: inset 0 0 0 2px var(--c); }
+/* In Home's calendar only (a thing during the school day, a done deadline): faint, as it won't reach the family calendar. */
+.cal-bar.home-only { opacity: .5; }
 .cal-bar.before { margin-left: 0; border-top-left-radius: 0; border-bottom-left-radius: 0; }
 .cal-bar.after { margin-right: 0; border-top-right-radius: 0; border-bottom-right-radius: 0; }
 .cal-bar.past { opacity: 0.55; }

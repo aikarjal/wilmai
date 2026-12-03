@@ -25,12 +25,21 @@ export const READING_EFFORT = "medium" as const;
 
 /**
  * Models that can read (Responses API), with OpenAI's list prices in dollars
- * per 1M tokens (developers.openai.com/api/docs/pricing, 8 Oct 2026). Luna is
- * the app's; Sol is there to compare on the eval suite.
+ * per 1M tokens (developers.openai.com/api/docs/pricing, 8 Oct 2026; 6.2 Sol
+ * 2 Dec 2026). Luna is the app's reader; Sol translates and may read the hard
+ * items.
  */
 export const READING_MODELS: Record<string, { label: string; input: number; cached: number; output: number }> = {
   "gpt-6-luna": { label: "GPT-6 Luna", input: 0.1, cached: 0.01, output: 0.5 },
   "gpt-6.1-sol": { label: "GPT-6.1 Sol", input: 2, cached: 0.1, output: 10 },
+  "gpt-6.2-sol": { label: "GPT-6.2 Sol", input: 2, cached: 0.1, output: 10 },
+};
+
+/** The Sol that reads the hard items when allowed (Settings.escalateToSol); the eval suite tries others (Settings.solModel). */
+export const SOL = "gpt-6.1-sol";
+export const solModel = () => {
+  const m = getState().settings.solModel;
+  return m && READING_MODELS[m] ? m : SOL;
 };
 
 /** Decisions (gpt-6-luna only) bill input only. */
