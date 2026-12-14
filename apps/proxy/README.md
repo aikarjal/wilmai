@@ -10,7 +10,7 @@ For a prebuilt installation, [enable optional automatic patch updates](UPCLOUD.m
 
 ## Set up once
 
-These instructions cover relay 0.3.1, Home 0.5.0 Beta and CLI 2.8.0. CLI 2.7.0 uses the [process environment](#connect-an-agent). Check support with `wilma config proxy --help`.
+These instructions cover relay 0.3.2, Home 0.5.0 Beta and CLI 2.8.0. CLI 2.7.0 uses the [process environment](#connect-an-agent). Check support with `wilma config proxy --help`.
 
 Choose an exact school hostname for a restricted relay, or `--tenant directory` for one gateway covering the [bundled school directory](src/schools.txt). The directory is an explicit list of exact HTTPS destinations on port 443. Every token on that relay gets the same destination policy. Existing installations keep the chosen school until the operator changes it. Verify the school and provider permit use.
 

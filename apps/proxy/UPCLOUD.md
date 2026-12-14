@@ -17,7 +17,7 @@ Try direct access first. Schools have different network policies. If you see `lo
 
 ## 2. Install the verified release
 
-Ensure Python 3, curl, tar and CA certificates are present. On the server, enter a root shell with `sudo -i` if needed. This first-install block stops if the installation already exists. It checks the [installer archive](https://github.com/aikarjal/wilmai/releases/tag/proxy-v0.3.1) before extraction. Compose pulls the image by digest during setup.
+Ensure Python 3, curl, tar and CA certificates are present. On the server, enter a root shell with `sudo -i` if needed. This first-install block stops if the installation already exists. It checks the [installer archive](https://github.com/aikarjal/wilmai/releases/tag/proxy-v0.3.2) before extraction. Compose pulls the image by digest during setup.
 
 ```sh
 (
@@ -26,9 +26,9 @@ Ensure Python 3, curl, tar and CA certificates are present. On the server, enter
   test ! -e /opt/wilmai-proxy && test ! -L /opt/wilmai-proxy && test ! -e /usr/local/bin/wilma-proxy && test ! -L /usr/local/bin/wilma-proxy || { echo "Existing installation. See upgrades below."; exit 1; }
   work=$(mktemp -d)
   cd "$work"
-  file=wilmai-proxy-0.3.1.tar.gz
-  curl -fsSL "https://github.com/aikarjal/wilmai/releases/download/proxy-v0.3.1/$file" -o "$file"
-  echo "2345cf582614b488a6ab850d2de26e217c8d9ee7d914df1d8e8370250693efc1  $file" | sha256sum -c -
+  file=wilmai-proxy-0.3.2.tar.gz
+  curl -fsSL "https://github.com/aikarjal/wilmai/releases/download/proxy-v0.3.2/$file" -o "$file"
+  echo "c8e9f9b83cb0b368360571f5492ceb31ba3485733771cb80a57e9f5df8e11f48  $file" | sha256sum -c -
   mkdir -p /opt /usr/local/bin
   tar --no-same-owner -xzf "$file" -C /opt
   ln -s /opt/wilmai-proxy/proxyctl /usr/local/bin/wilma-proxy
@@ -45,7 +45,7 @@ The [release workflow](https://github.com/aikarjal/wilmai/actions/workflows/rele
 
 ```sh
 image=$(awk '/^    image: / {print $2}' /opt/wilmai-proxy/compose.yaml)
-cosign verify --certificate-identity https://github.com/aikarjal/wilmai/.github/workflows/release-proxy.yml@refs/tags/proxy-v0.3.1 \
+cosign verify --certificate-identity https://github.com/aikarjal/wilmai/.github/workflows/release-proxy.yml@refs/tags/proxy-v0.3.2 \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com "$image"
 ```
 
@@ -92,13 +92,28 @@ With permission, confirm an existing session works using `wilma schedule today -
 
 ### Install the updater once
 
-Automatic updates are **off by default**. The original 0.3.1 archive linked above predates these commands. Check `sudo wilma-proxy --help` for `updates`. If it is missing, use a reviewed copy of this repository containing [updates.py](updates.py). From the repository root, install the management files on the server as follows. Keep a private backup of the existing management files. This leaves Compose, the running image, TLS files, agent tokens and the renewal hook in place.
+Automatic updates are **off by default**. The 0.3.2 installer includes the updater. If `sudo wilma-proxy --help` lists `updates`, skip to [choosing a policy](#choose-an-update-policy).
+
+**Existing 0.3.1 installations** need a one-time management upgrade. Back up the current management files privately. Run this block as root on the server. It verifies the archive and replaces only the management files, leaving Compose, the running image, TLS files, tokens and the renewal hook in place.
 
 ```sh
-cd apps/proxy
-sudo install -o root -g root -m 600 prerequisites.py updates.py /opt/wilmai-proxy/
-sudo install -o root -g root -m 700 proxyctl /opt/wilmai-proxy/proxyctl
-sudo /opt/wilmai-proxy/proxyctl update --check
+(
+  set -eu
+  umask 077
+  root=/opt/wilmai-proxy
+  test -x "$root/proxyctl" && test -f "$root/compose.yaml" || exit 1
+  work=$(mktemp -d)
+  cd "$work"
+  file=wilmai-proxy-0.3.2.tar.gz
+  curl -fsSL "https://github.com/aikarjal/wilmai/releases/download/proxy-v0.3.2/$file" -o "$file"
+  echo "c8e9f9b83cb0b368360571f5492ceb31ba3485733771cb80a57e9f5df8e11f48  $file" | sha256sum -c -
+  tar --no-same-owner -xzf "$file"
+  install -m 600 wilmai-proxy/prerequisites.py wilmai-proxy/updates.py "$root/"
+  install -m 700 wilmai-proxy/proxyctl "$root/proxyctl"
+  cd /
+  rm -r "$work"
+  "$root/proxyctl" update --check
+)
 ```
 
 These instructions assume a release installation in `/opt/wilmai-proxy`. Use `sudo ./proxyctl` from the installation directory if you have no `wilma-proxy` shortcut. A source build retains the local rebuild command and cannot use the automatic updater.
