@@ -31,7 +31,7 @@ const en: PrivacyCopy = {
   eyebrow: "privacy",
   title: "Your data stays with you",
   lead: "WilmAI has no server that holds your data, no accounts and no tracking. Your Wilma login and your school data stay on your own computer, and go only where you send them.",
-  updated: "Updated 8 November 2026",
+  updated: "Updated 14 December 2026",
   sections: [
     {
       id: "who",
@@ -65,6 +65,7 @@ const en: PrivacyCopy = {
       paragraphs: [
         "They run on your computer. Your Wilma login is saved in ~/.config/wilmai/config.json, readable only by your user account, with the password scrambled, not encrypted. If you run wilma config secrets auto, the password goes to your computer's keychain instead (the macOS Keychain, Windows Credential Manager or a Linux desktop's Secret Service). The current Wilma session is kept next to the file for at most six hours.",
         "When you connect an AI assistant (Claude, ChatGPT, Codex, OpenClaw or another), what it reads from Wilma goes to that assistant's provider under their terms, the same as if you pasted it into a chat. Your Wilma password doesn't: you type it into the login page, never into the chat.",
+        "If you configure a private proxy in the CLI or local MCP server, its operator can see the connecting IP address, school hostname, timing and traffic volume. The relay tunnels the encrypted HTTPS connection to Wilma. Saved settings refer to a credential source on the machine running the agent. WilmAI supplies no hosted proxy.",
         "Besides your school's Wilma, the CLI asks npm at most once a day whether there's a newer version (WILMAI_NO_UPDATE_CHECK=1 turns this off), and opens links in school bulletins when you ask for an attachment."
       ]
     },
@@ -72,7 +73,8 @@ const en: PrivacyCopy = {
       id: "home",
       title: "WilmAI Home",
       paragraphs: [
-        "The app runs on your computer and talks to your school's Wilma directly. Messages, timetables, drafts and AI answers are stored in the app, on your computer.",
+        "The app runs on your computer and talks to your school's Wilma directly by default. Messages, timetables, drafts and AI answers are stored in the app, on your computer.",
+        "If you import a private proxy in Home, its operator can see your IP address, school hostname, timing and traffic volume. Wilma content stays encrypted inside the HTTPS tunnel. Home saves its own proxy token in your computer's keychain. This setting only applies to Wilma connections in Home.",
         "When you sign in with a password, the app remembers it in your computer's keychain (the macOS Keychain, or Windows Credential Manager), so signing in again is one click. On a shared computer, untick Remember on this computer. Forget it in Settings removes it. An OpenAI API key is kept in the keychain too. If the keychain can't be used, the app keeps them in its own data, scrambled, not encrypted, until it can. Reset app in Settings deletes all of it.",
         "No AI, the default: nothing goes to an AI service. Local AI: the models are downloaded once from Hugging Face, and the reading happens on your Mac, so no school data leaves it.",
         "OpenAI, with your own API key: the app sends one message, bulletin or lesson note at a time, with your children's first names and classes so it can tell whom it's about, straight from your computer to OpenAI. It asks OpenAI not to store the readings. To mark PE days and what to pack, and to work out the grade averages, it also sends the names of the subjects in your children's timetables and report cards, once. It sends each homework text once, without names, to tell homework for the class from instructions for pupils who were away. If you turn on translations, it also sends the texts it translates the same way: messages and bulletins, and Wilma's shorter texts such as subject names, list titles and teachers' notes. If you choose to write to the school in Finnish or Swedish, Translate sends what you wrote, with its subject, the same way. OpenAI handles the data under its API terms, and bills your key.",
@@ -123,7 +125,7 @@ const fi: PrivacyCopy = {
   eyebrow: "tietosuoja",
   title: "Tietosi pysyvät sinulla",
   lead: "WilmAI:lla ei ole palvelinta, jolla tietosi olisivat, eikä käyttäjätilejä tai seurantaa. Wilma-tunnuksesi ja koulun tiedot pysyvät omalla tietokoneellasi ja menevät vain sinne, minne itse ne lähetät.",
-  updated: "Päivitetty 8.11.2026",
+  updated: "Päivitetty 14.12.2026",
   sections: [
     {
       id: "who",
@@ -157,6 +159,7 @@ const fi: PrivacyCopy = {
       paragraphs: [
         "Ne toimivat omalla koneellasi. Wilma-tunnuksesi tallennetaan tiedostoon ~/.config/wilmai/config.json, jota vain käyttäjätilisi voi lukea. Salasana on siinä peitettynä, ei salattuna. Komennolla wilma config secrets auto salasana tallennetaan sen sijaan tietokoneesi avainnippuun (macOS:n Avainnippu, Windowsin Tunnistetietojen hallinta tai Linux-työpöydän Secret Service). Voimassa oleva Wilma-istunto pidetään tiedoston vieressä enintään kuusi tuntia.",
         "Kun yhdistät tekoälyavustajan (Claude, ChatGPT, Codex, OpenClaw tai jokin muu), se mitä avustaja lukee Wilmasta menee avustajan tarjoajalle sen ehdoin, aivan kuin liittäisit tekstin keskusteluun. Wilma-salasanasi ei mene: kirjoitat sen kirjautumissivulle, et koskaan keskusteluun.",
+        "Jos määrität komentoriville tai paikalliselle MCP-palvelimelle oman välityspalvelimen, sen ylläpitäjä voi nähdä yhteyden IP-osoitteen, koulun palvelimen nimen, yhteyden ajankohdan ja liikenteen määrän. Wilman HTTPS-yhteys kulkee salattuna välityspalvelimen läpi. Asetuksiin tallennetaan viittaus tunnisteen lähteeseen agentin koneella. WilmAI ei tarjoa välityspalvelinta.",
         "Koulusi Wilman lisäksi komentorivi kysyy npm:stä enintään kerran päivässä, onko uudempaa versiota (WILMAI_NO_UPDATE_CHECK=1 ottaa tämän pois), ja avaa tiedotteiden linkkejä, kun pyydät liitettä."
       ]
     },
@@ -164,7 +167,8 @@ const fi: PrivacyCopy = {
       id: "home",
       title: "WilmAI Home",
       paragraphs: [
-        "Sovellus toimii koneellasi ja on yhteydessä suoraan koulusi Wilmaan. Viestit, lukujärjestykset, luonnokset ja tekoälyn vastaukset tallennetaan sovellukseen omalle koneellesi.",
+        "Sovellus toimii koneellasi ja on oletuksena yhteydessä suoraan koulusi Wilmaan. Viestit, lukujärjestykset, luonnokset ja tekoälyn vastaukset tallennetaan sovellukseen omalle koneellesi.",
+        "Jos otat Homessa käyttöön oman välityspalvelimen, sen ylläpitäjä voi nähdä IP-osoitteesi, koulun palvelimen nimen, yhteyden ajankohdan ja liikenteen määrän. Wilman tiedot kulkevat salattuina HTTPS-yhteydellä. Home tallentaa oman välityspalvelintunnisteensa tietokoneen avainnippuun. Asetus koskee vain Homen Wilma-yhteyksiä.",
         "Kun kirjaudut salasanalla, sovellus muistaa sen tietokoneesi avainnipussa (macOS:n Avainnippu tai Windowsin Tunnistetietojen hallinta), joten uudelleen kirjautuminen on yksi klikkaus. Yhteiskäyttöisellä koneella jätä Muista tällä koneella pois. Asetusten Unohda se poistaa salasanan. OpenAI:n API-avain säilytetään myös avainnipussa. Jos avainnippua ei voi käyttää, sovellus pitää ne omissa tiedoissaan peitettyinä, ei salattuina, kunnes voi. Asetusten Nollaa sovellus poistaa ne kaikki.",
         "Ei tekoälyä, oletus: mitään ei lähetetä tekoälypalveluun. Paikallinen tekoäly: mallit ladataan kerran Hugging Facesta, ja lukeminen tapahtuu Macillasi, joten koulutiedot eivät lähde siltä.",
         "OpenAI omalla API-avaimellasi: sovellus lähettää yhden viestin, tiedotteen tai tuntimerkinnän kerrallaan suoraan koneeltasi OpenAI:lle, mukana lasten etunimet ja luokat, jotta se tietää, ketä asia koskee. Sovellus pyytää OpenAI:ta olemaan tallentamatta lukemiaan. Liikuntapäivien ja mukaan otettavien merkitsemiseksi sekä arvosanojen keskiarvoja varten se lähettää kerran myös lasten lukujärjestysten ja todistusten oppiaineiden nimet. Jokaisen läksytekstin se lähettää kerran ilman nimiä, jotta se erottaa luokan läksyn poissaolleiden ohjeista. Jos otat käännökset käyttöön, sovellus lähettää samalla tavalla myös kääntämänsä tekstit: viestit ja tiedotteet sekä Wilman lyhyemmät tekstit, kuten aineiden nimet, listojen otsikot ja opettajien merkinnät. Jos valitset kirjoittavasi koululle suomeksi tai ruotsiksi, Käännä lähettää samalla tavalla kirjoittamasi viestin otsikkoineen. OpenAI käsittelee tiedot API-ehtojensa mukaan ja laskuttaa avaintasi.",

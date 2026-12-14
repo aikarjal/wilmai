@@ -313,6 +313,10 @@ const en: HomeCopy = {
         a: "Yes, from version 0.2.0. On the sign-in page, choose Add another school's Wilma and sign in there too, and the app shows all the children together, with notifications from every school. Several Wilmas are for a guardian's login; a student's own login has one."
       },
       {
+        q: "What if I can’t reach Wilma while travelling?",
+        a: "Most schools need no extra setup. If your school restricts access from your network and permits a private proxy, ask its operator for a Home file. In Settings → Advanced → Wilma connection, import it, choose all schools or one school, save and check the connection. You can do this before signing in. WilmAI does not provide a hosted proxy."
+      },
+      {
         q: "Can it translate messages?",
         a: "Yes, if you choose OpenAI. Pick a language in Settings (Finnish, Swedish, English, Ukrainian or Arabic), and messages, bulletins and notes in another language are translated as they come in, titles too, with the original a click away. It usually costs a fraction of a cent a message. It can also send what you write to the school in Finnish or Swedish: the translation shows beside your words, and only what's shown is sent. The app itself is in Finnish, Swedish or English."
       },
@@ -606,6 +610,10 @@ const fi: HomeCopy = {
       {
         q: "Lasteni koulut ovat eri Wilmoissa. Toimiiko se?",
         a: "Toimii, versiosta 0.2.0 alkaen. Valitse kirjautumissivulla Lisää toisen koulun Wilma ja kirjaudu sinnekin, niin sovellus näyttää kaikki lapset yhdessä ja ilmoitukset jokaisen koulun Wilmasta. Useita Wilmoja voi olla huoltajan tunnuksilla; oppilaan omilla tunnuksilla on yksi."
+      },
+      {
+        q: "Entä jos Wilma ei toimi matkoilla?",
+        a: "Yleensä lisäasetuksia ei tarvita. Jos koulusi rajoittaa pääsyä käyttämästäsi verkosta ja sallii oman välityspalvelimen käytön, pyydä sen ylläpitäjältä Homen asetustiedosto. Avaa Asetukset → Lisäasetukset → Wilma-yhteys. Tuo tiedosto, valitse kaikki koulut tai yksi koulu, tallenna ja testaa yhteys. Voit tehdä tämän jo ennen kirjautumista. WilmAI ei tarjoa välityspalvelinta."
       },
       {
         q: "Voiko se kääntää viestejä?",
