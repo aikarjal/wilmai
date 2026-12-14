@@ -1,16 +1,16 @@
 {
-  "version": "0.4.0",
-  "notes": "Your passwords move to your computer's keychain. · Salasanasi siirtyvät tietokoneesi avainnippuun.",
-  "pub_date": "2026-11-08T21:51:28.420Z",
+  "version": "0.5.0",
+  "notes": "You can now use a private proxy when travelling. · Voit nyt käyttää omaa välityspalvelinta matkoilla.",
+  "pub_date": "2026-12-14T15:13:33.870Z",
   "url": "https://wilm.ai/app",
   "platforms": {
     "darwin-aarch64": {
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVTblZlNHloQXhhQlllcnlmT1J6b29SNGVYNVBxQ0JUUUUyZHRyV0hubnUrSXRmU1hRUk5UZko1L1lydTNiRlJtZ0hGUm9ya1NqK0Y5WWx2cVR6SUFLL2RTVzc2T25jb2dZPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk0MTc0MDY3CWZpbGU6V2lsbUFJIEhvbWUuYXBwLnRhci5negl2ZXJzaW9uOjAuNC4wClREc2VxaG54OEhoOHR6V2E4Z1FXR1B4R3ViWFA4MkZVQndJRFJ1eVhXRS9wWWFMbG93MkRlc1Q0bm9IU0tPWUNaN3ZocXlIQ3c0WkxoSEV3eXBQK0JnPT0K",
-      "url": "https://github.com/aikarjal/wilmai/releases/download/home-v0.4.0/WilmAI-Home-0.4.0-beta-macos-arm64.app.tar.gz"
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVTblZlNHloQXhhQmVVbmY5TGRsYmlVTVFBZktMdlBkZkF2YU1oamx0UmhjZXoxbHdnUFJacHkvMU13QkROWUxQM2RVYWJiMi9LWU92Mm1nUXlCT0lLWkdQNDMwaWt4Q3dZPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk3MjYxMTk3CWZpbGU6V2lsbUFJLUhvbWUtMC41LjAtYmV0YS1tYWNvcy1hcm02NC5hcHAudGFyLmd6CnVUVkRIYk5aMkxsdWthVERGMWNmOEt1d01TWHlRbGsxOHE5Y2NFMTBCSWVzRzlUWFNndzE2ZDE3YVJlVzVPUmo2SlRMaWMvZC8yOXpiejFDMmI0V0JRPT0K",
+      "url": "https://github.com/aikarjal/wilmai/releases/download/home-v0.5.0/WilmAI-Home-0.5.0-beta-macos-arm64.app.tar.gz"
     },
     "windows-x86_64": {
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVTblZlNHloQXhhQlp1WUF3b2NkS3RRMEhCRGVpcURCZVorTlc5OWVxeDJVdWZmTHQ4eFBRUlJEWFBoN2RSRUpUZUNLTXVCSmtnNGxLSytjQ3E5OXU1Y2tsMkNuOENnclFzPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk0MTc0MTc3CWZpbGU6V2lsbUFJLUhvbWUtMC40LjAtYmV0YS13aW5kb3dzLXg2NC5leGUKNFhRTTlYcVRWb2h3aFR4T0NXSU1JdzZsODYwcWZJU3l5Q0pFa0lnSlRCYzN0MWxKcnVPUkdvTEUvZFNacW9KMk8za3ppOERFbFdSOGJLc0pFYUxYQ1E9PQo=",
-      "url": "https://github.com/aikarjal/wilmai/releases/download/home-v0.4.0/WilmAI-Home-0.4.0-beta-windows-x64.exe"
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVTblZlNHloQXhhQlQ4R0ZWc0hSaEJSSUVNeGc1K1kzb1E2RkZyQWtIdytWMGE5akhSdjVZSnlqaFdzalRWaDNVQ1lXNWkxdFJ0NlVYUis0aWdjNmh0c3Z3NHBaZ29xdHdrPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk3MjYxMTk3CWZpbGU6V2lsbUFJLUhvbWUtMC41LjAtYmV0YS13aW5kb3dzLXg2NC5leGUKdTRsakEwbFFKTi9HY1pXby9WTVlVdmttbHFycnJpUCtsV1BxdE1IK01pWFp6UzBZUldocXJTQ0hrV1RudndhL3dQSkw3Zm1ySzBUdzNkK3VyVnU2Q1E9PQo=",
+      "url": "https://github.com/aikarjal/wilmai/releases/download/home-v0.5.0/WilmAI-Home-0.5.0-beta-windows-x64.exe"
     }
   }
 }
