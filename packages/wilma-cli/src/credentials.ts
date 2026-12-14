@@ -11,7 +11,6 @@ import {
   loadConfig,
   obfuscateSecret,
   revealSecret,
-  saveConfig,
   savedStudent,
   type CliConfig,
   type StoredProfile,

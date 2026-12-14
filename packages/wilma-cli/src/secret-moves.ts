@@ -183,10 +183,11 @@ const inFile = (p: StoredProfile) => !p.secrets;
 
 /** Delete the session entries a move interrupted after its flip left behind (tagged, under the old key). */
 async function cleanLeftoverSessions(config: CliConfig): Promise<void> {
-  for (const profile of config.profiles) {
-    if (profile.secrets !== "keychain") continue;
-    await removeTaggedSessions(profile.id, sessionKeyV2(profile.tenantUrl, profile.username)).catch(() => 0);
+  const keep = new Map<string, string>();
+  for (const p of config.profiles) {
+    if (p.secrets === "keychain") keep.set(p.id, sessionKeyV2(p.tenantUrl, p.username));
   }
+  if (keep.size) await removeTaggedSessions(keep);
 }
 
 /**

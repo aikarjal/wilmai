@@ -115,8 +115,6 @@ interface Job {
   mark?: PastExam;
 }
 
-const STAGE_TWO_FROM = 0.35;
-
 /** Everything worth asking about, newest first. */
 function jobs(snap: Snapshot, who: Viewer): Job[] {
   const now = today();

@@ -1,7 +1,7 @@
 import type { MfaCallback } from "@wilm-ai/wilma-client";
 import type { StudentInfo, WilmaClient } from "@wilm-ai/wilma-client";
 import { WilmaAccess, WilmaAiError, adoptSession, forgetSession, logoutSession } from "./agent-data.js";
-import { editConfig, loadConfig, saveConfig, savedStudent, type StoredProfile } from "./config.js";
+import { editConfig, loadConfig, savedStudent, type StoredProfile } from "./config.js";
 import { accountFor, mfaCallbackFor, saveLogin, type ActiveAccount, type StoreChoice } from "./credentials.js";
 import { deleteLoginSecrets } from "./secret-store.js";
 
@@ -50,11 +50,11 @@ export function createAccess(accounts: ActiveAccount[], opts: { debug?: boolean;
         if (!stored || !students.length) return;
         const fresh = students.map(savedStudent);
         if (JSON.stringify(fresh) === JSON.stringify(stored.students ?? [])) return;
-        const latest = await loadConfig();
-        const target = latest.profiles.find((p) => p.id === stored.id);
-        if (!target) return;
-        target.students = fresh;
-        await saveConfig(latest);
+        await editConfig((latest) => {
+          const target = latest.profiles.find((p) => p.id === stored.id);
+          if (!target) return false;
+          target.students = fresh;
+        });
       },
     }))
   );
@@ -95,13 +95,16 @@ export type RemovedSession = ({ session: "ended" | "none" } | { session: "not_en
  * and Wilma ends the session when it expires.
  */
 export async function removeLogin(id: string): Promise<{ removed: StoredProfile } & RemovedSession> {
-  const config = await loadConfig();
-  const removed = config.profiles.find((p) => p.id === id);
-  if (!removed) throw new WilmaAiError("unknown_account", "That login isn't saved any more.");
-  config.profiles = config.profiles.filter((p) => p.id !== id);
-  if (config.lastProfileId === id) config.lastProfileId = config.profiles[0]?.id ?? null;
-  const entry = removed.secretId ?? config.keychainLogins?.[id];
-  await saveConfig(config);
+  let removed!: StoredProfile;
+  let entry: string | undefined;
+  await editConfig((config) => {
+    const found = config.profiles.find((p) => p.id === id);
+    if (!found) throw new WilmaAiError("unknown_account", "That login isn't saved any more.");
+    removed = found;
+    config.profiles = config.profiles.filter((p) => p.id !== id);
+    if (config.lastProfileId === id) config.lastProfileId = config.profiles[0]?.id ?? null;
+    entry = removed.secretId ?? config.keychainLogins?.[id];
+  });
   // The session first (it needs no password), then the keychain entry; its record goes only once it's deleted.
   const session = await endSession(removed);
   if (!entry) return { removed, ...session };
@@ -111,7 +114,7 @@ export async function removeLogin(id: string): Promise<{ removed: StoredProfile 
     return { removed, ...session, keychainEntryLeft: err instanceof Error ? err.message : String(err) };
   }
   await editConfig((fresh) => {
-    if (fresh.keychainLogins?.[id] !== entry) return false;
+    if (!fresh.keychainLogins || fresh.keychainLogins[id] !== entry) return false;
     const { [id]: _gone, ...rest } = fresh.keychainLogins;
     fresh.keychainLogins = rest;
   });
@@ -130,14 +133,14 @@ async function endSession(removed: StoredProfile): Promise<RemovedSession> {
 
 /** Which of a login's children aren't read (unticked on the login page); only children the login lists count. */
 export async function setHiddenChildren(id: string, hidden: string[]): Promise<void> {
-  const config = await loadConfig();
-  const target = config.profiles.find((p) => p.id === id);
-  if (!target) throw new WilmaAiError("unknown_account", "That login isn't saved any more.");
-  const known = new Set((target.students ?? []).map((s) => s.studentNumber));
-  const kept = [...new Set(hidden)].filter((number) => known.has(number));
-  if (kept.length) target.hidden = kept;
-  else delete target.hidden;
-  await saveConfig(config);
+  await editConfig((config) => {
+    const target = config.profiles.find((p) => p.id === id);
+    if (!target) throw new WilmaAiError("unknown_account", "That login isn't saved any more.");
+    const known = new Set((target.students ?? []).map((s) => s.studentNumber));
+    const kept = [...new Set(hidden)].filter((number) => known.has(number));
+    if (kept.length) target.hidden = kept;
+    else delete target.hidden;
+  });
 }
 
 /**

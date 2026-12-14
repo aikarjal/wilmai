@@ -115,6 +115,9 @@ test("sample family and two Wilma accounts keep overlapping item IDs and drafts 
   setState({ snapshot: emptySnapshot(other), luna: { "m:801": { ...record, hash: "other-only" } } });
   localStorage.setItem(accountStorageKey("draft.801"), "Other draft");
   await signOut();
+  const archive = await get("accounts");
+  assert.ok(archive[accountKey(own)!]);
+  assert.equal(archive[accountKey(other)!], undefined, "the current family is only stored once");
   await loadPersisted();
   activateAccount(own);
   assert.equal(getState().luna["m:801"].hash, "cached");

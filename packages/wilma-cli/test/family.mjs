@@ -38,6 +38,7 @@ const timetable = JSON.stringify({
  */
 function mockWilma(name, users) {
   const requests = [];
+  const concurrency = { measure: false, active: 0, peak: 0 };
   const server = createServer(async (req, res) => {
     let body = "";
     for await (const chunk of req) body += chunk;
@@ -56,6 +57,11 @@ function mockWilma(name, users) {
     const user = users[username];
     if (!user) return send(401, "text/plain", "");
     requests.push(`${username} ${req.url}`);
+    if (concurrency.measure && req.url.startsWith("/!")) {
+      concurrency.peak = Math.max(concurrency.peak, ++concurrency.active);
+      await new Promise((resolve) => setTimeout(resolve, 15));
+      concurrency.active--;
+    }
     const url = req.url;
     if (url === "/api/v1/accounts/me/roles") {
       return send(200, "application/json", JSON.stringify({ payload: user.children.map(([number, child]) => ({ type: user.role, slug: `!${number}`, name: child })) }));
@@ -83,7 +89,7 @@ function mockWilma(name, users) {
     if (/\/messages\/recipients\/ownteachers\/\d+$/.test(url)) return send(200, "text/html", real("recipients-ownteachers.html"));
     send(404, "text/plain", "");
   });
-  return new Promise((resolve) => server.listen(0, "127.0.0.1", () => resolve({ server, requests, url: `http://127.0.0.1:${server.address().port}` })));
+  return new Promise((resolve) => server.listen(0, "127.0.0.1", () => resolve({ server, requests, concurrency, url: `http://127.0.0.1:${server.address().port}` })));
 }
 
 // The city's Wilma: a parent with two children, and one of them with her own login. A college's Wilma: the parent and a third child.
@@ -151,7 +157,10 @@ try {
   assert.deepEqual(byName(messages, "Kiia Example").messages.map((m) => m.subject), ["Vanhempainilta"], "the parent's inbox for Kiia");
   assert.deepEqual(byName(messages, "Aino Example").messages.map((m) => m.subject), ["Retki"], "the college's own inbox");
   assert.equal(byName(messages, "Kiia Example").messages[0].unread, true);
-  const brief = await json(["summary", "--student", "Kiia"]);
+  city.concurrency.measure = true;
+  const brief = await json(["summary"]);
+  city.concurrency.measure = false;
+  assert.ok(city.concurrency.peak > 0 && city.concurrency.peak <= 3, "siblings share the per-school limit");
   assert.ok(brief.students[0].summary.messages.some((m) => m.wilmaId === 41 && m.unread));
   assert.ok(!city.requests.some((r) => /\/messages\/\d+/.test(r)), "lists and summaries must not open threads");
   // Ids are only unique within one Wilma: reading one needs the child it was listed under.

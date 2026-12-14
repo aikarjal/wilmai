@@ -176,6 +176,12 @@ try {
   await fileSessionStore.save("new", "fresh", "old");
   assert.equal(await fileSessionStore.load("old"), null);
   assert.equal(await fileSessionStore.load("new"), "fresh");
+  await Promise.all([
+    fileSessionStore.save("new", "first"),
+    fileSessionStore.save("new", "second"),
+    fileSessionStore.remove("new"),
+  ]);
+  assert.equal(await fileSessionStore.load("new"), null, "pending saves cannot undo sign-out");
   console.log("shared-session: all assertions passed");
 } finally {
   await mcp?.close().catch(() => {});

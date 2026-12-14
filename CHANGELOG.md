@@ -6,6 +6,11 @@
 
 ### Fixed
 
+- Concurrent CLI, MCP and Home updates now coordinate writes to the shared session file. CLI configuration edits also wait for other writers. This prevents a migration from overwriting a newer session or restoring a removed entry when all writers are updated.
+- A network failure while checking whether Wilma ended the session now reports the failure and leaves the login alone.
+- Home discards sync results for removed logins, keeps cached invitations when their folder is unavailable and retries a failed deletion of the last stored secret after restart.
+- Summaries limit simultaneous reads per school. Home shares overlapping requests for the same message or bulletin and stores the active family's data once.
+
 - **Shared sessions, stage 2** ([#31](https://github.com/aikarjal/wilmai/issues/31)). The CLI, MCP server, desktop extension and Home now save sessions only under the password-free v2 label, including logins from the environment. They still read matching v1 entries and migrate the newest valid session automatically. Home also removes old labels from its own saved sessions. For sharing, use CLI or extension 2.5.0 or later and Home 0.4.0 or later.
 - **Opening a message marks it as read in Wilma** ([#30](https://github.com/aikarjal/wilmai/issues/30)). The CLI, client and assistant instructions explain this, and the MCP tool no longer advertises a read-only operation. Use `wilma messages` without an id or `wilma summary` to leave the messages unread.
 - **A login saved in the file because the keychain refused it** (locked, or someone said no) now says "the keychain couldn't be used just now (it may be locked)". Before, it said there was no keychain on the computer, which is only true where there's none, such as headless Linux.

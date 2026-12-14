@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import type { Message } from "@wilma-client/src/core";
 import { writtenByFamily, type LunaRecord, type MessageRec } from "../src/data/model.ts";
 import { buildFeed, isNeedsYou, type FeedItem } from "../src/data/feed.ts";
-import { withSent } from "../src/data/engine.ts";
+import { withSent } from "../src/data/sync-lists.ts";
 import { demoSnapshot } from "../src/demo/demo.ts";
 import { lunaSources } from "../src/luna/events.ts";
 import { jevBacklog } from "../src/jev/runner.ts";

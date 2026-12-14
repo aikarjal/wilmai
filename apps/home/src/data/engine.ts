@@ -13,18 +13,15 @@ import {
   addExamTimes,
   type GradebookEntry,
   type PastExam,
-  type InvitationListing,
   type LessonNote,
-  type Message,
   type MessageRecipient,
-  type NewsItem,
   type ScheduleLesson,
 } from "@wilma-client/src/core";
 import * as write from "@wilma-client/src/write";
 import { clearReports, sessionKeyV1, sharedSessionFor, wilmaTransport, type SharedLogin } from "../wilma/transport";
 import { recordSession, sessionCookieOf } from "./history";
 import { addDays, clock, dateOf, daysBetween, mondayOf, today } from "./dates";
-import { emptySnapshot, intelligenceOn, type AccountInfo, type Contacts, type Login, type MessageRec, type NewsRec, type Snapshot, type Viewer } from "./model";
+import { emptySnapshot, intelligenceOn, type AccountInfo, type Contacts, type Login, type Snapshot, type Viewer } from "./model";
 import {
   accountKey,
   accountScope,
@@ -44,12 +41,12 @@ import {
   secretsRead,
   setState,
   setViewAs,
-  updateSettings,
   viewer,
   type LoginStatus,
   type SavedSession,
 } from "./store";
-import { aboutShown, accountOf, familyChild, familyChildren, familyId, loginOf, loginOfChild, loginOfId, logins, sameWilma, schoolOf, slotFor, wilmaIdOf, wilmaNumber } from "./logins";
+import { mergeLists, NEWS_TEXT_V, withSent, type LoginLists } from "./sync-lists";
+import { accountOf, familyChild, familyChildren, familyId, loginOf, loginOfChild, loginOfId, logins, sameWilma, schoolOf, slotFor, wilmaIdOf, wilmaNumber } from "./logins";
 import { demoContacts, demoSnapshot } from "../demo/demo";
 import { runJev } from "../jev/runner";
 import { runLuna } from "../luna/events";
@@ -94,11 +91,13 @@ function beginSignIn(slot: number, by: SignInAttempt["by"]): SignInAttempt {
 function cancelSignIn(slot: number) {
   signIns.get(slot)?.cancel();
   signIns.delete(slot);
+  gettingBack.delete(slot);
 }
 
 function cancelSignIns() {
   for (const attempt of signIns.values()) attempt.cancel();
   signIns.clear();
+  gettingBack.clear();
 }
 
 /** The parent signing this Wilma in themself right now: the app leaves it to them. */
@@ -215,7 +214,7 @@ function labelOf(account: AccountInfo): { wilma?: string } {
  */
 function watchSession(client: WilmaClient, shared: ReturnType<typeof sharedSessionFor> | undefined, slot: number, account: AccountInfo) {
   client.onSessionEvent((event) => {
-    if (event !== "adopted") return;
+    if (event !== "adopted" || sessionOf(slot)?.client !== client) return;
     const last = shared?.last;
     recordSession({ kind: "continued", by: last?.by ?? null, savedAt: last?.savedAt ?? null, midway: true, ...labelOf(account) });
     keep(slot);
@@ -703,6 +702,21 @@ export async function getBack(): Promise<boolean> {
   return getState().phase === "ready";
 }
 
+/** Decide what an unattended reconnect may do. A blocked password login
+ * may still adopt a live session from the other programs. */
+function reconnectState(slot: number) {
+  const { snapshot, settings, loginStatus } = getState();
+  const login = snapshot && loginOf(snapshot, slot);
+  if (!login) return "removed";
+  if (login.signedOut) return "signed-out";
+  if (sessions.has(slot)) return "active";
+  if (parentSigningIn(slot)) return "signing-in";
+  const status = loginStatus[slot];
+  if (status?.failed) return "credentials-required";
+  if (status?.rejoinAt && Date.now() < status.rejoinAt) return "waiting";
+  return settings.staySignedIn && loginKept(login.account) ? "can-login" : "shared-only";
+}
+
 /**
  * One Wilma back without the parent: another WilmAI program's live session (no login), else, staying signed in and
  * not pausing, a login with what's kept. Never one the parent signed out of. Wilma asking for a two-step code the app
@@ -712,9 +726,9 @@ function getBackLogin(slot: number): Promise<boolean> {
   const pending = gettingBack.get(slot);
   if (pending) return pending;
   const trying = (async () => {
-    const { snapshot, settings, loginStatus } = getState();
-    const login = snapshot ? loginOf(snapshot, slot) : null;
-    if (!login || login.signedOut || sessions.has(slot) || parentSigningIn(slot)) return false;
+    switch (reconnectState(slot)) {
+      case "removed": case "signed-out": case "active": case "signing-in": return false;
+    }
     const scope = accountScope();
     const signing = beginSignIn(slot, "app");
     // The remembered passwords are in the keychain: read at start (main.tsx), before anything signs in.
@@ -724,8 +738,7 @@ function getBackLogin(slot: number): Promise<boolean> {
     } catch {
       return false; // Wilma unreachable: the next check tries again
     }
-    const status = loginStatus[slot];
-    if (!settings.staySignedIn || !loginKept(login.account) || status?.failed || (status?.rejoinAt && Date.now() < status.rejoinAt)) return false;
+    if (!signing.current || scope !== accountScope() || reconnectState(slot) !== "can-login") return false;
     try {
       if (await signInLogin(slot, undefined, true, undefined, signing)) throw new Error(t("Wilma asked for a two-step code."));
       return true;
@@ -736,7 +749,9 @@ function getBackLogin(slot: number): Promise<boolean> {
       if (scope === accountScope()) setStatus(slot, { live: false, why: t("Signing in again didn't work: {why}", { why }), rejoinAt: null, failed: why });
       return false;
     }
-  })().finally(() => gettingBack.delete(slot));
+  })().finally(() => {
+    if (gettingBack.get(slot) === trying) gettingBack.delete(slot);
+  });
   gettingBack.set(slot, trying);
   return trying;
 }
@@ -1031,106 +1046,16 @@ function patchSnapshot(update: (snap: Snapshot) => Snapshot, scope = accountScop
   if (snap) setState({ snapshot: update(snap) });
 }
 
-/** Children in the family's order (not in the order a sync happened to read them). */
-function inFamilyOrder(numbers: string[]): string[] {
-  const family = getState().snapshot?.children.map((c) => c.number) ?? [];
-  const rank = (n: string) => (family.includes(n) ? family.indexOf(n) : family.length);
-  return [...new Set(numbers)].sort((a, b) => rank(a) - rank(b));
-}
-
-function mergeMessages(current: Record<number, MessageRec>, lists: [string, Message[]][]): Record<number, MessageRec> {
-  const next: Record<number, MessageRec> = {};
-  for (const [child, list] of lists) {
-    for (const m of list) {
-      const before = next[m.wilmaId] ?? current[m.wilmaId];
-      const replyCount = m.replyCount ?? 0;
-      next[m.wilmaId] = {
-        id: m.wilmaId,
-        subject: m.subject,
-        sender: m.senderName ?? null,
-        sentAt: m.sentAt,
-        unreadInWilma: Boolean(m.unread),
-        replyCount,
-        children: inFamilyOrder([...(next[m.wilmaId]?.children ?? []), child]),
-        // A new reply means the thread must be read again.
-        thread: before?.thread && before.replyCount === replyCount ? before.thread : undefined,
-      };
-    }
-  }
-  return next;
-}
-
-/**
- * Adds what the family sent, from Wilma's Sent folder. A thread someone answered is in the inbox too, and the inbox's
- * listing wins (its sender is the family, data/feed.ts).
- */
-export function withSent(next: Record<number, MessageRec>, before: Record<number, MessageRec>, lists: [string, Message[]][]): Record<number, MessageRec> {
-  for (const [child, list] of lists) {
-    for (const m of list) {
-      const listed = next[m.wilmaId];
-      if (listed && !listed.sent) continue;
-      const was = listed ?? before[m.wilmaId];
-      const replyCount = m.replyCount ?? 0;
-      next[m.wilmaId] = {
-        id: m.wilmaId,
-        subject: m.subject,
-        // Who the Sent folder names isn't the sender; the thread says who it went to.
-        sender: null,
-        sentAt: m.sentAt,
-        unreadInWilma: false,
-        replyCount,
-        children: inFamilyOrder([...(listed?.children ?? []), child]),
-        thread: was?.thread && was.replyCount === replyCount ? was.thread : undefined,
-        sent: true,
-      };
-    }
-  }
-  return next;
-}
-
 /** Wilma's Sent folder read again after a message goes, so it shows at once, with its text. */
 async function loadSent(child: string) {
   const scope = accountScope();
   const slot = loginOfChild(child);
+  const owner = sessionOf(slot);
   const sent = (await kid(child).messages.list("outbox")).map((m) => ({ ...m, wilmaId: familyId(slot, m.wilmaId) }));
-  if (scope !== accountScope()) return;
+  if (scope !== accountScope() || sessionOf(slot) !== owner) return;
   patchSnapshot((s) => ({ ...s, messages: withSent({ ...s.messages }, s.messages, [[child, sent]]) }), scope);
   const unread = sent.filter((m) => !getState().snapshot?.messages[m.wilmaId]?.thread).slice(0, 3);
   await Promise.all(unread.map((m) => loadThread(m.wilmaId)));
-}
-
-/** Marks invitations, and reads one again when its sign-up state changed in Wilma. */
-function withInvites(next: Record<number, MessageRec>, before: Record<number, MessageRec>, lists: [string, InvitationListing[]][]): Record<number, MessageRec> {
-  for (const [, list] of lists) {
-    for (const { message, status, extra } of list) {
-      const rec = next[message.wilmaId];
-      if (!rec) continue;
-      const changed = before[message.wilmaId]?.invite?.status !== status;
-      next[message.wilmaId] = { ...rec, invite: { status, extra }, thread: changed ? undefined : rec.thread };
-    }
-  }
-  return next;
-}
-
-function mergeNews(current: Record<number, NewsRec>, lists: [string, NewsItem[]][]): Record<number, NewsRec> {
-  const next: Record<number, NewsRec> = {};
-  for (const [child, list] of lists) {
-    for (const n of list) {
-      const before = next[n.wilmaId] ?? current[n.wilmaId];
-      next[n.wilmaId] = {
-        id: n.wilmaId,
-        title: n.title,
-        subtitle: n.subtitle ?? null,
-        author: n.author ?? null,
-        published: n.published ?? null,
-        pinned: Boolean(n.pinned),
-        children: inFamilyOrder([...(next[n.wilmaId]?.children ?? []), child]),
-        // Text read by an older wilma-client (bulletins kept the page's raw layout before 2) is read again.
-        detail: before?.detail?.v === NEWS_TEXT_V ? before.detail : undefined,
-      };
-    }
-  }
-  return next;
 }
 
 /**
@@ -1157,17 +1082,14 @@ export function syncNow(again = false): Promise<void> {
   return syncing;
 }
 
-/** What one login's Wilma listed for its children, with family ids (data/logins.ts). */
-interface LoginLists {
-  messages: [string, Message[]][];
-  sent: [string, Message[]][];
-  news: [string, NewsItem[]][];
-  invites: [string, InvitationListing[]][];
-}
-
-/** One login's records of the family's messages or bulletins (their ids carry the login). */
-function ofLogin<T>(items: Record<number, T>, slot: number): Record<number, T> {
-  return Object.fromEntries(Object.entries(items).filter(([id]) => loginOfId(Number(id)) === slot)) as Record<number, T>;
+/** A failed read must not leave sibling tasks writing after the sync finishes. */
+async function drain<T extends readonly unknown[]>(tasks: readonly [...T]): Promise<{ [K in keyof T]: Awaited<T[K]> }> {
+  try {
+    return await Promise.all(tasks);
+  } catch (error) {
+    await Promise.allSettled(tasks);
+    throw error;
+  }
 }
 
 async function runSync() {
@@ -1181,14 +1103,16 @@ async function runSync() {
   const now = today();
   const monday = mondayOf(now);
   const reading = new Map(sessions);
+  const owns = (slot: number) => current() && sessions.has(slot) && sessionOf(slot) === reading.get(slot);
+  const partial = new Map<number, unknown>();
   // At most three requests at a time to each Wilma.
-  const limits = new Map([...reading.keys()].map((slot) => [slot, limiter(3, () => current() && Boolean(sessionOf(slot)))] as const));
+  const limits = new Map([...reading.keys()].map((slot) => [slot, limiter(3, () => owns(slot))] as const));
   const lists = new Map<number, LoginLists>();
   const failed = new Map<number, unknown>();
   try {
     // A login whose Wilma listed no children when it signed in asks again; an installation from before the role was
     // read learns it, once per run (Wilmas without the roles API never say).
-    await Promise.all(
+    await drain(
       logins(snap).map(async (login) => {
         const session = reading.get(login.slot);
         const identity = accountKey(login.account) === accountKey(snap.account);
@@ -1197,6 +1121,7 @@ async function runSync() {
         if (identity) roleAsked.add(snap.account.username);
         try {
           const students = await session.client.students();
+          if (!owns(login.slot)) return;
           const wilmaRole = roleOf(students);
           patch((s) => {
             const next = logins(s).map((l) => (l.slot !== login.slot ? l : { ...l, students: l.students?.length ? l.students : students.map((x) => ({ number: familyChild(l.slot, x.studentNumber), name: x.name })) }));
@@ -1211,18 +1136,18 @@ async function runSync() {
     const children = getState().snapshot!.children;
 
     // Each Wilma at once: one ending its session leaves the others' reading as it is.
-    await Promise.all(
-      [...reading.keys()].filter((slot) => !failed.has(slot)).map(async (slot) => {
+    await drain(
+      [...reading.keys()].filter((slot) => owns(slot) && !failed.has(slot)).map(async (slot) => {
         const limit = limits.get(slot)!;
-        const read: LoginLists = { messages: [], sent: [], news: [], invites: [] };
+        const read: LoginLists = { unavailableInvites: new Set(), messages: [], sent: [], news: [], invites: [] };
         // Wilma's ids, as the family's (the first login's stay as they are).
         const ours = <T extends { wilmaId: number }>(list: T[]) => list.map((m) => ({ ...m, wilmaId: familyId(slot, m.wilmaId) }));
         try {
-          await Promise.all(
+          await drain(
             children.filter((child) => loginOfChild(child.number) === slot).map(async (child) => {
               const c = kid(child.number);
               const overview = await limit(() => c.overview.get());
-              const [lessons, messages, sent, news, notes, calendar, invites] = await Promise.all([
+              const [lessons, messages, sent, news, notes, calendar, invites] = await drain([
                 limit(() => c.schedule.list({ from: monday, to: addDays(monday, 13) })),
                 limit(() => c.messages.list("inbox")),
                 // What the family sent and nobody has answered yet is only in the Sent folder.
@@ -1233,7 +1158,12 @@ async function runSync() {
                 limit(() => c.attendance.list({ from: addDays(now, -20), to: addDays(now, 60) })),
                 // Start times are a bonus; upcoming exams themselves come with the overview.
                 limit(() => c.exams.calendarOrEmpty()),
-                limit(() => c.invitations.list().catch((err) => (err instanceof SessionEndedError ? Promise.reject(err) : []))),
+                limit(() => c.invitations.list().catch((err) => {
+                  if (sessionGone(err)) throw err;
+                  read.unavailableInvites.add(child.number);
+                  partial.set(slot, err);
+                  return [];
+                })),
               ]);
               const exams = addExamTimes(overview.upcomingExams, calendar);
               // The class, once a week (one page): the readers tell an "8. lk" event from the child's own by it.
@@ -1244,6 +1174,7 @@ async function runSync() {
                   : await limit(() => c.student.get())
                       .then((details) => ({ value: details.className, fetchedAt: new Date() }))
                       .catch((err) => (err instanceof SessionEndedError ? Promise.reject(err) : known));
+              if (!owns(slot)) return;
               read.messages.push([child.number, ours(messages)], [child.number, ours(invites.map((i) => i.message))]);
               read.sent.push([child.number, ours(sent)]);
               read.news.push([child.number, ours(news)]);
@@ -1264,28 +1195,14 @@ async function runSync() {
     );
 
     if (!current()) return;
-    // Each login read replaces its own records; one that wasn't read keeps what it had, and so do unticked children.
-    patch((s) => {
-      const messages = { ...s.messages };
-      const news = { ...s.news };
-      const unshown = <T extends { children: string[] }>(items: Record<number, T>) => Object.fromEntries(Object.entries(items).filter(([, x]) => !aboutShown(s, x.children)));
-      for (const [slot, read] of lists) {
-        const before = ofLogin(s.messages, slot);
-        for (const id of Object.keys(before)) delete messages[Number(id)];
-        Object.assign(messages, unshown(before), withInvites(withSent(mergeMessages(before, read.messages), before, read.sent), before, read.invites));
-        const beforeNews = ofLogin(s.news, slot);
-        for (const id of Object.keys(beforeNews)) delete news[Number(id)];
-        Object.assign(news, unshown(beforeNews), mergeNews(beforeNews, read.news));
-      }
-      return {
-        ...s,
-        messages,
-        news,
-        firstSyncAt: s.firstSyncAt ?? Date.now(),
-        // The first login's is the snapshot's own (from before there were more).
-        logins: s.logins?.map((l) => (l.slot && lists.has(l.slot) && !l.firstSyncAt ? { ...l, firstSyncAt: Date.now() } : l)),
-      };
-    });
+    // A linked login can leave or be replaced while another school is loading.
+    for (const slot of reading.keys()) {
+      if (owns(slot)) continue;
+      lists.delete(slot);
+      failed.delete(slot);
+      partial.delete(slot);
+    }
+    patch((s) => mergeLists(s, lists));
 
     // Details: recent bulletins, and messages Wilma already shows as read (or all, if allowed).
     const s = getState().snapshot!;
@@ -1311,16 +1228,16 @@ async function runSync() {
         failed.set(slot, err);
       });
     };
-    await Promise.all([...news.map((n) => detail(n.id, () => loadNews(n.id))), ...messages.map((m) => detail(m.id, () => loadThread(m.id)))]);
+    await drain([...news.map((n) => detail(n.id, () => loadNews(n.id))), ...messages.map((m) => detail(m.id, () => loadThread(m.id)))]);
     if (missed.length && missed.length === news.length + messages.length) throw missed[0];
 
     if (!current()) return;
     // A Wilma whose session ended waits for signing in again (the Wilmas page); what the others read stands.
     for (const [slot, err] of failed) if (sessionGone(err) && sessionOf(slot) === reading.get(slot)) handleError(err, slot);
-    for (const slot of lists.keys()) if (!failed.has(slot)) keep(slot);
+    for (const slot of lists.keys()) if (owns(slot) && !failed.has(slot)) keep(slot);
     if (lists.size) patch((x) => ({ ...x, syncedAt: new Date() }));
     // A Wilma that couldn't be read (a slow network, not an ended session) is said in the sync line, by its school when there are more.
-    const [slot, unread] = [...failed].find(([, err]) => !sessionGone(err)) ?? [0, null];
+    const [slot, unread] = [...failed, ...partial].find(([slot, err]) => owns(slot) && !sessionGone(err)) ?? [0, null];
     const account = getState().snapshot ? accountOf(getState().snapshot!, slot) : null;
     const why = unread instanceof Error ? unread.message : unread ? String(unread) : null;
     const many = getState().snapshot ? logins(getState().snapshot!).length > 1 : false;
@@ -1334,12 +1251,32 @@ async function runSync() {
   void runLuna();
 }
 
-async function loadThread(id: number) {
+// A background read and the reader can request the same item. Share work
+// only within the exact session that started it, including its error.
+const details = new WeakMap<Session, Map<string, Promise<void>>>();
+function readDetail(id: number, kind: "message" | "news", read: (id: number, session: Session) => Promise<void>) {
+  const session = sessionOf(loginOfId(id));
+  if (!session) return Promise.resolve();
+  const pending = details.get(session) ?? new Map<string, Promise<void>>();
+  details.set(session, pending);
+  const key = kind + id;
+  const previous = pending.get(key);
+  if (previous) return previous;
+  const result = read(id, session).finally(() => pending.delete(key));
+  pending.set(key, result);
+  return result;
+}
+
+const loadThread = (id: number) => readDetail(id, "message", fetchThread);
+const loadNews = (id: number) => readDetail(id, "news", fetchNews);
+
+async function fetchThread(id: number, session: Session) {
   const scope = accountScope();
   const patch = (update: (snap: Snapshot) => Snapshot) => patchSnapshot(update, scope);
   const rec = getState().snapshot?.messages[id];
   if (!rec) return;
   const message = await kid(rec.children[0]).messages.get(wilmaIdOf(id));
+  if (sessionOf(loginOfId(id)) !== session) return;
   patch((s) => {
     const current = s.messages[id];
     if (!current) return s;
@@ -1366,15 +1303,13 @@ async function loadThread(id: number) {
   });
 }
 
-/** How bulletin text is read: 2 = as text with its paragraphs and lists (wilma-client's htmlToText). */
-const NEWS_TEXT_V = 2;
-
-async function loadNews(id: number) {
+async function fetchNews(id: number, session: Session) {
   const scope = accountScope();
   const patch = (update: (snap: Snapshot) => Snapshot) => patchSnapshot(update, scope);
   const rec = getState().snapshot?.news[id];
   if (!rec) return;
   const item = await kid(rec.children[0]).news.get(wilmaIdOf(id));
+  if (sessionOf(loginOfId(id)) !== session) return;
   patch((s) => {
     const current = s.news[id];
     if (!current) return s;
@@ -1396,25 +1331,27 @@ async function loadNews(id: number) {
 /** Open a message in the app: reads it from Wilma when its text isn't here yet (Wilma then shows it as read). */
 export async function openMessage(id: number) {
   const rec = getState().snapshot?.messages[id];
-  if (!rec || rec.thread || !sessionOf(loginOfId(id))) return;
+  const session = sessionOf(loginOfId(id));
+  if (!rec || rec.thread || !session) return;
   try {
     await loadThread(id);
     void runJev();
     void runLuna();
   } catch (err) {
-    handleError(err, loginOfId(id));
+    if (sessionOf(loginOfId(id)) === session) handleError(err, loginOfId(id));
   }
 }
 
 export async function openNews(id: number) {
   const rec = getState().snapshot?.news[id];
-  if (!rec || rec.detail || !sessionOf(loginOfId(id))) return;
+  const session = sessionOf(loginOfId(id));
+  if (!rec || rec.detail || !session) return;
   try {
     await loadNews(id);
     void runJev();
     void runLuna();
   } catch (err) {
-    handleError(err, loginOfId(id));
+    if (sessionOf(loginOfId(id)) === session) handleError(err, loginOfId(id));
   }
 }
 

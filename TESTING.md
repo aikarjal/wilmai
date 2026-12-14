@@ -21,6 +21,30 @@ Parsers are also tested against anonymised copies of real Wilma pages in `packag
 
 Bulletin links are only fetched from public internet addresses. Tests that serve "external" files from 127.0.0.1 set `WILMAI_ALLOW_PRIVATE_NETWORK=1`; nothing else should.
 
+The CLI suite includes a six-process test for configuration edits and shared
+sessions. It uses a temporary folder, including an expired Home lock. Home
+also tests a sign-out that happens while it waits for the CLI to finish.
+
+### Home
+
+Build the CLI first so the development bridge tests use the current session
+store. Home has its own dependencies (see [Home setup](apps/home/README.md)).
+
+```bash
+pnpm --filter @wilm-ai/wilma-cli build
+cd apps/home
+pnpm build
+pnpm test:ai
+pnpm test:release
+cd src-tauri
+cargo test --locked --lib
+```
+
+The account tests use fake Wilmas, IndexedDB and a fake keychain. They cover
+linked account removal during sync, interrupted secret deletion, overlapping
+message reads and the difference between an empty and an unavailable folder.
+Keep destructive and failure scenarios on these fixtures.
+
 ## 2) Live tests (opt-in, your own Wilma account)
 
 Run these locally only. No secrets are committed to the repo.

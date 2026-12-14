@@ -684,3 +684,64 @@ test("startup migrates both generations of Home's stored labels without another 
     overrideBridge(null);
   }
 });
+
+test("partial sync retains invitations, concurrent opens share a request, removed logins stay removed", async () => {
+  await resetApp();
+  updateSettings({ ...DEFAULT_SETTINGS, staySignedIn: false });
+  const { north, south } = family();
+  const bridge = fakeWilmas({ "north.inschool.fi": north, "south.inschool.fi": south });
+  let release!: () => void;
+  const gate = new Promise<void>((done) => { release = done; });
+  try {
+    await signInWithPassword(NORTH, "parent", "fictional-north", false, "guardian");
+    await addWilma(SOUTH, "parent", "fictional-south");
+    await syncNow();
+    const linked = () => Object.values(getState().snapshot!.messages).filter((m) => loginOfId(m.id) === 1);
+    const invitations = () => linked().filter((m) => m.invite).map((m) => m.id);
+    const before = invitations();
+    assert.ok(before.length);
+    let empty = false;
+    let hold = false;
+    let arrived!: () => void;
+    const ready = new Promise<void>((done) => { arrived = done; });
+    overrideBridge(async (path, init) => {
+      const result = await bridge(path, init);
+      if (path === "wilma") {
+        const url = (init.body as WireRequest).url;
+        if (url.includes("/messages/list/appointments")) {
+          if (empty && url.startsWith(SOUTH)) return { ...(result as WireResponse), body: '{"Messages":[]}' };
+          if (!hold && url.startsWith(SOUTH)) return { ...(result as WireResponse), status: 500, body: "" };
+          if (hold && url.startsWith(NORTH)) await gate;
+        }
+        if (hold && url.startsWith(SOUTH) && url.includes("/messages/list/appointments")) arrived();
+      }
+      return result;
+    });
+    await syncNow();
+    assert.deepEqual(invitations(), before);
+    assert.ok(getState().sync.error);
+    const id = linked().find((m) => !m.thread)!.id;
+    south.requests.length = 0;
+    await Promise.all([openMessage(id), openMessage(id)]);
+    assert.equal(south.requests.filter((r) => /\/messages\/\d+/.test(r)).length, 1);
+    empty = true;
+    await syncNow();
+    assert.deepEqual(invitations(), [], "an actual empty response clears the folder");
+    assert.equal(getState().sync.error, null);
+    empty = false;
+    hold = true;
+    const syncing = syncNow();
+    await ready;
+    // Wait until the linked login's per-child results have landed while the primary is waiting.
+    await new Promise((done) => setImmediate(done));
+    await removeWilma(1);
+    release();
+    await syncing;
+    assert.equal(linked().length, 0);
+    assert.equal(getState().snapshot!.perChild["1234@1"], undefined);
+  } finally {
+    release();
+    await resetApp();
+    overrideBridge(null);
+  }
+});

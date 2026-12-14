@@ -184,3 +184,24 @@ try {
 } finally {
   server.close();
 }
+
+// A forbidden item plus an unavailable roles endpoint is inconclusive.
+// Do not fetch a password or replace the session on a network failure.
+{
+  const { WilmaSession } = await import("../dist/session.js");
+  let reads = 0;
+  let offline = true;
+  const session = new WilmaSession("https://fake.invalid", {
+    transport: async ({ url }) => {
+      const probe = url.endsWith("/roles");
+      if (probe && offline) throw new Error("offline");
+      return { status: probe ? 200 : 403, headers: new Headers(), body: null, setCookies: [] };
+    },
+  });
+  const cookies = [{ key: "Wilma2SID", value: "fake", domain: "fake.invalid", path: "/", hostOnly: true }];
+  assert.ok(session.resumeState(JSON.stringify({ cookies }), "user", async () => { reads++; return "fake"; }));
+  await assert.rejects(session.request("/news"), /offline/);
+  offline = false;
+  await assert.rejects(session.request("/news"), { status: 403 });
+  assert.equal(reads, 0);
+}

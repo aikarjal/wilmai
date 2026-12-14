@@ -1,3 +1,4 @@
+import { withFileLock } from "./file-lock.js";
 import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { randomBytes } from "node:crypto";
 import { dirname, resolve } from "node:path";
@@ -46,40 +47,45 @@ function sessionsPath(): string {
 async function readAll(): Promise<Saved> {
   try {
     const data = JSON.parse(await readFile(sessionsPath(), "utf8")) as Saved;
-    return data && typeof data === "object" ? data : {};
-  } catch {
-    return {};
+    return data && typeof data === "object" && !Array.isArray(data) ? data : {};
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT" || error instanceof SyntaxError) return {};
+    throw error; // A transient read failure must never overwrite other logins.
   }
 }
 
-// Parallel lookups can now migrate different logins. Serialize read-modify-write
-// operations in this process so one login cannot undo another's migration.
+// Keep the caller's order inside one process (in particular, save then
+// sign-out). File-system lock contenders in different processes can race.
 let pending = Promise.resolve();
 function serialized<T>(run: () => Promise<T>): Promise<T> {
-  const result = pending.then(run);
+  const result = pending.then(() => withFileLock(sessionsPath(), run));
   pending = result.then(() => {}, () => {});
   return result;
 }
 
 /** Also used by Home's development bridge, which shows the session's age and owner. */
-export function readSessionEntry(key: string, legacyKey?: string) {
-  return serialized(async () => {
-    if (process.env.WILMAI_NO_SESSION_CACHE === "1") return null;
-    const all = await readAll();
+export async function readSessionEntry(key: string, legacyKey?: string) {
+  if (process.env.WILMAI_NO_SESSION_CACHE === "1") return null;
+  const lookup = async (all: Saved, migrate: boolean) => {
     const now = Date.now();
     const valid = (entry?: Saved[string]) =>
       entry && typeof entry.state === "string" && Number.isFinite(entry.savedAt) && now - entry.savedAt <= SESSION_TTL_MS ? entry : null;
     const current = valid(all[key]);
     const old = legacyKey ? valid(all[legacyKey]) : null;
     const newest = old && (!current || old.savedAt > current.savedAt) ? old : current;
-    if (legacyKey && legacyKey !== key && Object.hasOwn(all, legacyKey)) {
+    if (migrate && legacyKey && legacyKey !== key && Object.hasOwn(all, legacyKey)) {
       delete all[legacyKey];
       if (newest) all[key] = newest;
       // Preserve the session even if the cache is read-only. Retry cleanup next time.
       await writeAll(all).catch(() => {});
     }
     return newest && { state: newest.state, savedAt: newest.savedAt, by: typeof newest.by === "string" ? newest.by : null };
-  });
+  };
+  // Atomic rename permits unlocked reads. Recheck under lock before any migration.
+  await pending;
+  const snapshot = await readAll();
+  if (!legacyKey || !Object.hasOwn(snapshot, legacyKey)) return lookup(snapshot, false);
+  return serialized(async () => lookup(await readAll(), true)).catch(() => lookup(snapshot, false));
 }
 
 export const fileSessionStore: SessionStore = {
@@ -87,13 +93,13 @@ export const fileSessionStore: SessionStore = {
     return (await readSessionEntry(key, legacyKey))?.state ?? null;
   },
 
-  save(key, state, legacyKey) {
+  async save(key, state, legacyKey) {
+    if (process.env.WILMAI_NO_SESSION_CACHE === "1") return;
     return serialized(async () => {
-      if (process.env.WILMAI_NO_SESSION_CACHE === "1") return;
       const all = await readAll();
       const now = Date.now();
       for (const [k, entry] of Object.entries(all)) {
-        if (now - entry.savedAt > SESSION_TTL_MS) delete all[k];
+        if (!Number.isFinite(entry?.savedAt) || now - entry.savedAt > SESSION_TTL_MS) delete all[k];
       }
       if (legacyKey) delete all[legacyKey];
       all[key] = { state, savedAt: now, by: savedBy };
@@ -122,10 +128,13 @@ async function writeAll(all: Saved): Promise<void> {
 }
 
 /** Delete the entries tagged with a login's id except `keep` (what a move interrupted before its last step left). */
-export function removeTaggedSessions(login: string, keep: string): Promise<number> {
+export function removeTaggedSessions(keep: Map<string, string>): Promise<number> {
   return serialized(async () => {
     const all = await readAll();
-    const gone = Object.keys(all).filter((key) => key !== keep && all[key]?.login === login);
+    const gone = Object.keys(all).filter((key) => {
+      const login = all[key]?.login;
+      return login && keep.has(login) && key !== keep.get(login);
+    });
     if (!gone.length) return 0;
     for (const key of gone) delete all[key];
     await writeAll(all);

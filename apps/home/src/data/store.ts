@@ -14,9 +14,8 @@
  * in localStorage (Jev isn't used). The Wilma session is in IndexedDB.
  */
 import { useSyncExternalStore } from "react";
-import { clear, del, get, set } from "idb-keyval";
+import { clear, del, get, set, setMany } from "idb-keyval";
 import { oldKeychain, secretsKeychain } from "../wilma/transport";
-import { t } from "../i18n";
 import { DEFAULT_SETTINGS, keepsPassword, viewerOf, type AccountInfo, type Child, type ChildLook, type GradeKind, type ItemTranslation, type JevRecord, type LocalState, type LunaRecord, type Settings, type Snapshot, type UsageBucket, type Viewer } from "./model";
 import type { NoteKind } from "./notes";
 import { normalizeAIBudget } from "./ai-budget";
@@ -127,10 +126,13 @@ const SECRETS_DELETE = "wilmai.secretsDelete";
 const SECRET_PREFIX = "wilmai::";
 
 /* The keychain's state (see loadSecrets), declared before the settings load at the start. */
-/** The entry was read this start: changes are written to it. */
-let keychainRead = false;
-/** What the entry holds now, as last read or written (null: no entry; undefined: not known, after a failure). */
-let keychainValue: string | null | undefined;
+// A failed write leaves a complete local copy, even when it is empty.
+// An unread keychain may still contain secrets that must be merged first.
+type SecretStorage =
+  | { phase: "unread" | "delete-pending" | "local" }
+  | { phase: "ready"; value: string | null }
+  | { phase: "writing" | "retry" };
+let storage: SecretStorage = { phase: "unread" };
 /** The secrets to write next (the newest change), and the writes, one at a time. */
 let pendingSecrets: Secrets | null = null;
 let keychainWrites: Promise<void> = Promise.resolve();
@@ -391,7 +393,7 @@ function saveSettings() {
   localStorage.setItem(SETTINGS_KEY, JSON.stringify(rest));
   // The Wilma passwords while they're remembered (one-click sign-in) or staying signed in needs them.
   const secrets = keptSecrets({ openaiKey, wilmaPassword, passwords }, keepsPassword(rest));
-  if (keychainRead && secretsKeychain()) void saveToKeychain(secrets);
+  if (["ready", "writing", "retry"].includes(storage.phase) && secretsKeychain()) void saveToKeychain(secrets);
   else saveHere(secrets);
   if (jevKey) localStorage.setItem(JEV_KEY, scramble(jevKey));
   else localStorage.removeItem(JEV_KEY);
@@ -490,12 +492,12 @@ function saveToKeychain(secrets: Secrets): Promise<void> {
     pendingSecrets = null;
     const value = encodeSecrets(next);
     try {
-      if (value !== keychainValue) {
-        keychainValue = undefined;
+      if (storage.phase !== "ready" || value !== storage.value) {
+        storage = { phase: "writing" };
         if (value === null) await keychain.remove();
         else await keychain.write(value);
         if ((await keychain.read()) !== value) throw new Error("The keychain gave back something else");
-        keychainValue = value;
+        storage = { phase: "ready", value };
       }
       deleteHere();
       setSecretsPlace("keychain");
@@ -504,7 +506,8 @@ function saveToKeychain(secrets: Secrets): Promise<void> {
       // The newest secrets, in case another change came meanwhile (it's written after this).
       const kept = pendingSecrets ?? next;
       saveHere(kept);
-      if (hasSecrets(kept)) localStorage.setItem(SECRETS_WHOLE, "1");
+      storage = { phase: "retry" };
+      localStorage.setItem(SECRETS_WHOLE, "1");
       setSecretsPlace("app-for-now");
     }
   });
@@ -528,10 +531,9 @@ export const secretsWritten = (): Promise<void> => keychainWrites;
 
 async function moveSecrets(): Promise<void> {
   const keychain = secretsKeychain();
-  keychainRead = false;
+  storage = { phase: keychain ? "unread" : "local" };
   if (!keychain) return setSecretsPlace("app");
   const generation = resetScope();
-  keychainValue = undefined;
   // What the start took from here (loadSettings): the copies, if any.
   applySecrets(keptSecrets(secretsHere(), keepsPassword(state.settings)));
   setSecretsPlace("keychain");
@@ -555,8 +557,7 @@ async function moveSecrets(): Promise<void> {
   const whole = Boolean(localStorage.getItem(SECRETS_WHOLE));
   const merged = keptSecrets(whole ? here : mergeSecrets(entry, here), keepsPassword(state.settings));
   // From here the settings in memory are the secrets, and every change goes to the keychain (this one first).
-  keychainValue = raw;
-  keychainRead = true;
+  storage = { phase: "ready", value: raw };
   applySecrets(merged);
   await saveToKeychain(merged);
 }
@@ -571,15 +572,14 @@ async function deleteKeychainEntry(): Promise<void> {
   pendingSecrets = null;
   keychainWrites = keychainWrites.then(async () => {
     try {
-      keychainValue = undefined;
+      storage = { phase: "delete-pending" };
       await keychain.remove();
       // Known to be empty now: new secrets can go to it.
-      keychainValue = null;
-      keychainRead = true;
+      storage = { phase: "ready", value: null };
       setSecretsPlace("keychain");
     } catch (err) {
       console.warn("WilmAI Home: the keychain entry couldn't be deleted now; the next start deletes it.", err);
-      keychainRead = false;
+      storage = { phase: "delete-pending" };
       localStorage.setItem(SECRETS_DELETE, "1");
       setSecretsPlace("app-for-now");
     }
@@ -627,12 +627,15 @@ export function flushPersisted(): Promise<void> {
   const parts = [...dirty];
   dirty.clear();
   rememberAccount();
-  const values = parts.map((part) => [part, state[part]] as const);
-  const savedAccounts = accounts;
-  writes = writes.then(async () => {
-    // Usage and translations alone don't rewrite the accounts (a reset clears them): the next other change does.
-    await Promise.all([...values.map(([part, value]) => set(part, value)), ...(parts.some((p) => p !== "usage" && p !== "translations" && p !== "phrases") ? [set("accounts", savedAccounts)] : [])]);
-  }).catch(() => {}); // No IndexedDB in pure eval runs.
+  const values: [string, unknown][] = parts.map((part) => [part, state[part]]);
+  // The active family already occupies the individual keys. loadPersisted
+  // restores it into accounts. Archive only inactive families on switches.
+  if (parts.includes("snapshot")) {
+    const active = accountKey(state.snapshot?.account);
+    const inactive = Object.fromEntries(Object.entries(accounts).filter(([key]) => key !== active));
+    values.push(["accounts", inactive]);
+  }
+  if (values.length) writes = writes.then(() => setMany(values)).catch(() => {}); // No IndexedDB in pure eval runs.
   return writes;
 }
 

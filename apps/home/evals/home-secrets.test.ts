@@ -310,3 +310,22 @@ test("nothing in the app reads the CLI's saved logins", () => {
   const transport = source("src/wilma/transport.ts");
   assert.ok(!transport.includes('"cli/'), "no CLI routes for the window");
 });
+
+test("failed deletion of the last secret stays authoritative after restart", async () => {
+  await before040({ openaiKey: "fictional" });
+  const { k, keychain } = fakeKeychain();
+  overrideKeychain(keychain);
+  try {
+    await loadSecrets();
+    k.failing.remove = true;
+    updateSettings({ openaiKey: "" });
+    await secretsWritten();
+    k.failing.remove = false;
+    await loadSecrets();
+    assert.equal(getState().settings.openaiKey, "");
+    assert.equal(k.value, null);
+  } finally {
+    overrideKeychain(null);
+    overrideBridge(null);
+  }
+});

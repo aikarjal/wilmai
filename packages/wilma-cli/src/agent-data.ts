@@ -319,13 +319,31 @@ function selectNews(news: NewsItem[], opts: { limit?: number; includeOlder?: boo
   return [...dated, ...pinnedUndated, ...older];
 }
 
+// Siblings share one Wilma. Bound concurrent reads across siblings without
+// delaying another school's summary. Hand the permit directly to the next task.
+function summaryQueue() {
+  let available = 3;
+  const waiting: (() => void)[] = [];
+  return async <T>(read: () => Promise<T>): Promise<T> => {
+    if (available) available--;
+    else await new Promise<void>((resolve) => waiting.push(resolve));
+    try {
+      return await read();
+    } finally {
+      const next = waiting.shift();
+      if (next) next();
+      else available++;
+    }
+  };
+}
+
 /**
  * What a daily summary needs, fetched at once. The front page and inbox are
  * required; bulletins (some Wilmas don't show them to a guardian), meeting
  * invitations, lesson notes and exam times aren't — if Wilma can't give one,
  * the summary says so in `unavailable`.
  */
-async function fetchSummaryInputs(client: WilmaClient, opts: { notesFrom: string }): Promise<SummaryInputs> {
+async function fetchSummaryInputs(client: WilmaClient, opts: { notesFrom: string }, read: ReturnType<typeof summaryQueue>): Promise<SummaryInputs> {
   const unavailable: string[] = [];
   const optional = <T>(name: string, promise: Promise<T>, fallback: T): Promise<T> =>
     promise.catch((err) => {
@@ -334,13 +352,13 @@ async function fetchSummaryInputs(client: WilmaClient, opts: { notesFrom: string
       return fallback;
     });
   const [overview, calendar, news, inbox, appointments, lessonNotes] = await Promise.all([
-    client.overview.get(),
-    client.exams.calendarOrEmpty(),
-    client.news.listIfShown(),
-    client.messages.list("inbox"),
+    read(() => client.overview.get()),
+    read(() => client.exams.calendarOrEmpty()),
+    read(() => client.news.listIfShown()),
+    read(() => client.messages.list("inbox")),
     // The invitations folder, with whether the family has answered (one request, as for the folder itself).
-    optional("appointments", client.invitations.list(), [] as InvitationListing[]),
-    optional("lessonNotes", client.attendance.list({ from: opts.notesFrom, to: todayString() }), [] as LessonNote[]),
+    optional("appointments", read(() => client.invitations.list()), [] as InvitationListing[]),
+    optional("lessonNotes", read(() => client.attendance.list({ from: opts.notesFrom, to: todayString() })), [] as LessonNote[]),
   ]);
   if (news === null) unavailable.push("news");
   return {
@@ -532,12 +550,6 @@ function pooledSession(account: AccessAccount): Promise<WilmaClient> {
 }
 
 /**
- * Read-only Wilma access for agent tools (MCP). Covers every Wilma login the
- * family has saved; every method defaults to all children, and a student
- * number or name narrows it. Uses one pooled session per Wilma login for
- * listing and for every child.
- */
-/**
  * The students a name or number refers to. Agents and people pass names from
  * free text, so match strictly: a student number, the full name, or the start
  * of a name part ("Kiia" for "Kiia Example"). No fuzzy matching — a child not
@@ -721,7 +733,7 @@ export class WilmaAccess {
     return (await this.session(student.account)).forStudent(student.studentNumber || null);
   }
 
-  private async perStudent<T>(student: string | undefined, fn: (client: WilmaClient, s: StudentInfo) => Promise<T>) {
+  private async perStudent<T>(student: string | undefined, fn: (client: WilmaClient, s: AccountStudent) => Promise<T>) {
     const selected = await this.selectStudents(student);
     // All children at once; children on one Wilma share its session.
     const results: ({ student: StudentRef } & T)[] = await Promise.all(
@@ -756,8 +768,12 @@ export class WilmaAccess {
   async summary(opts: { student?: string; days?: number; since?: string } = {}) {
     const since = opts.since ? parseIsoDate(opts.since) : undefined;
     const notesFrom = since ?? previousSchoolDay();
-    const result = await this.perStudent(opts.student, async (client) => {
-      const inputs = await fetchSummaryInputs(client, { notesFrom });
+    const queues = new Map<string, ReturnType<typeof summaryQueue>>();
+    const result = await this.perStudent(opts.student, async (client, student) => {
+      const school = this.accounts[student.account].profile.baseUrl;
+      const read = queues.get(school) ?? summaryQueue();
+      queues.set(school, read);
+      const inputs = await fetchSummaryInputs(client, { notesFrom }, read);
       return { summary: buildSummaryData(inputs, { days: opts.days, since }) };
     });
     return { generatedAt: new Date(), ...(since ? { since } : {}), ...result };

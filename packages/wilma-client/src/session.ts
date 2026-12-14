@@ -141,9 +141,9 @@ interface SessionAuth {
   /** Whether an ended session is logged in again by itself (see SessionOptions.relogin). */
   reloginAllowed: boolean;
   shared?: SharedSession;
-  loggedIn: boolean;
-  /** Wilma ended the session (as opposed to never logged in, or logged out on purpose). */
-  endedByWilma: boolean;
+  /** Only an expired session can adopt another program's session without credentials. */
+  phase: "signed-out" | "active" | "expired" | "awaiting-mfa" | "authenticating"
+    | { kind: "refused"; error: Error };
   username?: string;
   /** Empty after logout() ("logged out on purpose": never logs in again by itself). */
   password?: PasswordSource;
@@ -156,14 +156,6 @@ interface SessionAuth {
   onLogin?: () => void;
   /** Told what happened to the session (see SessionEvent). */
   onEvent?: (event: SessionEvent) => void;
-  /**
-   * Set when Wilma refused the saved login itself (its explicit "login
-   * failed" answer, or a code is needed and there is no way to make one).
-   * Further requests fail at once instead of retrying — repeated failed
-   * logins can lock the Wilma account. Outages and other refusals (rate
-   * limits, firewalls, maintenance pages) don't set it.
-   */
-  failed: Error | null;
 }
 
 /**
@@ -188,11 +180,9 @@ export class WilmaSession {
       transport: opts?.transport ?? getDefaultTransport(),
       reloginAllowed: opts?.relogin ?? true,
       shared: opts?.shared,
-      loggedIn: false,
-      endedByWilma: false,
+      phase: "signed-out",
       relogin: null,
       generation: 0,
-      failed: null,
     };
     this.studentNumber = opts?.studentNumber ?? null;
     this.debug = Boolean(opts?.debug);
@@ -224,8 +214,7 @@ export class WilmaSession {
     }
     if (!holdsSession(jar, this.baseUrl)) return false;
     this.auth.cookieJar = jar;
-    this.auth.loggedIn = true;
-    this.auth.endedByWilma = false;
+    this.auth.phase = "active";
     this.auth.generation += 1;
     this.auth.username = username;
     this.auth.password = password;
@@ -277,7 +266,7 @@ export class WilmaSession {
   }
 
   async login(username: string, password: string): Promise<void> {
-    if (this.auth.loggedIn) {
+    if (this.auth.phase === "active") {
       return;
     }
 
@@ -333,6 +322,7 @@ export class WilmaSession {
           if (this.debug) {
             console.error(`[wilmai] MFA challenge detected`);
           }
+          this.auth.phase = "awaiting-mfa";
           // Store credentials so we can complete login after MFA
           this.auth.username = username;
           this.auth.password = password;
@@ -344,10 +334,8 @@ export class WilmaSession {
     // A redirect counts as a login only with a session cookie: its empty body
     // would otherwise pass the text check, accepting any username and password.
     if (resp.status < 400 && (hasSessionCookie || resp.status < 300)) {
-      this.auth.loggedIn = true;
-      this.auth.endedByWilma = false;
+      this.auth.phase = "active";
       this.auth.generation += 1;
-      this.auth.failed = null;
       this.auth.username = username;
       this.auth.password = password;
       this.loggedInNow();
@@ -401,11 +389,8 @@ export class WilmaSession {
       throw new AuthenticationError("MFA verification failed: invalid OTP code");
     }
 
-    this.auth.loggedIn = true;
-
-    this.auth.endedByWilma = false;
+    this.auth.phase = "active";
     this.auth.generation += 1;
-    this.auth.failed = null;
     this.loggedInNow();
     if (this.debug) {
       console.error(`[wilmai] MFA verification successful`);
@@ -428,10 +413,10 @@ export class WilmaSession {
     if (auth.relogin) await auth.relogin.catch(() => {});
     const ended = holdsSession(auth.cookieJar, this.baseUrl) ? await this.endSession() : false;
     auth.cookieJar.removeAllCookiesSync();
-    auth.loggedIn = false;
+    auth.generation += 1;
     // Logged out on purpose: not "ended by Wilma", so the next request neither
     // logs in again nor continues a session another program saved.
-    auth.endedByWilma = false;
+    auth.phase = "signed-out";
     auth.username = undefined;
     auth.password = undefined;
     return ended;
@@ -502,13 +487,13 @@ export class WilmaSession {
     opts: { externalRedirect?: "error" | "return"; /** Idle timeout, e.g. longer for downloads. */ timeoutMs?: number } = {}
   ): Promise<Response> {
     const auth = this.auth;
-    if (auth.failed) throw auth.failed;
+    if (typeof auth.phase === "object") throw auth.phase.error;
     // A re-login in progress: wait for it (and share its outcome).
     if (auth.relogin) await auth.relogin;
     const canRelogin = () => auth.reloginAllowed && Boolean(auth.username && auth.password);
-    if (!auth.loggedIn) {
+    if (auth.phase !== "active") {
       // Ended earlier (or an earlier re-login failed): another program may have a session now, or try logging in again.
-      if (canRelogin() || auth.endedByWilma) await this.recover();
+      if (auth.phase === "expired" || (auth.phase === "awaiting-mfa" && canRelogin())) await this.recover();
       else throw new AuthenticationError("WilmaSession not logged in – call login() first");
     }
 
@@ -529,7 +514,7 @@ export class WilmaSession {
       const recoveredElsewhere = () => auth.generation !== generation || auth.relogin !== null;
       let retry = recoveredElsewhere();
       // Tell an ended session apart from one item that's off-limits (403 with the session alive).
-      if (!retry && (loggedOut(resp) || !(await this.sessionAlive()))) {
+      if (!retry && (loggedOut(resp) || !(await this.sessionAlive(resp)))) {
         await resp.body?.cancel();
         // Check again: another request may have recovered while we probed.
         if (!recoveredElsewhere()) await this.recover();
@@ -537,6 +522,10 @@ export class WilmaSession {
       }
       if (retry) {
         if (auth.relogin) await auth.relogin;
+        if (auth.phase !== "active") {
+          await resp.body?.cancel();
+          throw new SessionEndedError();
+        }
         await resp.body?.cancel();
         resp = await this.rawRequest(prefixedPath, authed, opts.timeoutMs);
       }
@@ -583,13 +572,18 @@ export class WilmaSession {
    * Lets a 403 on one item be told apart from a cancelled session without
    * logging in again (which would log the parent out of their own browser).
    */
-  private async sessionAlive(): Promise<boolean> {
+  private async sessionAlive(original?: Response): Promise<boolean> {
     try {
       const probe = await this.rawRequest("/api/v1/accounts/me/roles", { method: "GET", redirect: "manual" });
       await probe.body?.cancel();
-      return probe.status !== 401 && probe.status !== 403 && !(probe.status >= 300 && probe.status < 400);
-    } catch {
-      return false;
+      if (probe.status === 401 || probe.status === 403 || this.isLoginRedirect(probe)) return false;
+      // Older Wilmas do not provide the roles API. Outages and rate limits
+      // say nothing about authentication. Propagate them without logging in.
+      if (probe.ok || probe.status === 404) return true;
+      throw new APIError(`Wilma session check failed (HTTP ${probe.status})`, probe.status);
+    } catch (err) {
+      await original?.body?.cancel();
+      throw err;
     }
   }
 
@@ -628,8 +622,7 @@ export class WilmaSession {
       if (auth.password === source) auth.password = password;
       return password;
     } catch (err) {
-      auth.loggedIn = false;
-      auth.endedByWilma = true;
+      auth.phase = "expired";
       auth.onEvent?.("ended");
       if (err instanceof CredentialsUnavailableError) throw err;
       const reason = typeof (err as { reason?: unknown })?.reason === "string" ? (err as { reason: string }).reason : undefined;
@@ -649,15 +642,14 @@ export class WilmaSession {
       const attempt = (async () => {
         if (await this.adoptShared()) return;
         if (!(auth.reloginAllowed && auth.username && auth.password)) {
-          auth.loggedIn = false;
-          auth.endedByWilma = true;
+          auth.phase = "expired";
           auth.onEvent?.("ended");
           throw new SessionEndedError();
         }
         // Get the password before changing anything: if it can't be had, the
         // session stays "ended by Wilma" and the next request tries again.
         const password = await this.resolvePassword();
-        auth.loggedIn = false;
+        auth.phase = "authenticating";
         // Start from a clean jar: a leftover session cookie must not make a
         // failed login look successful.
         auth.cookieJar.removeAllCookiesSync();
@@ -678,7 +670,8 @@ export class WilmaSession {
       auth.relogin = attempt
         .catch((err) => {
           // The saved login itself was refused: stop here instead of retrying on every request.
-          if (isPermanentLoginFailure(err)) auth.failed = err as Error;
+          if (isPermanentLoginFailure(err)) auth.phase = { kind: "refused", error: err as Error };
+          else if (auth.phase === "authenticating") auth.phase = "expired";
           throw err;
         })
         .finally(() => {
@@ -704,14 +697,15 @@ export class WilmaSession {
     if (!theirs || theirs === sessionCookie(auth.cookieJar, this.baseUrl)) return false;
     const ours = auth.cookieJar;
     auth.cookieJar = jar;
-    if (!(await this.sessionAlive())) {
-      auth.cookieJar = ours;
-      return false;
+    let accepted = false;
+    try {
+      accepted = await this.sessionAlive();
+      if (!accepted) return false;
+    } finally {
+      if (!accepted) auth.cookieJar = ours;
     }
     if (this.debug) console.error("[wilmai] continuing the session another program saved");
-    auth.loggedIn = true;
-    auth.endedByWilma = false;
-    auth.failed = null;
+    auth.phase = "active";
     auth.generation += 1;
     auth.onEvent?.("adopted");
     return true;
@@ -756,9 +750,9 @@ export class WilmaSession {
     opts: { headers?: Record<string, string> } = {}
   ): Promise<Response> {
     const auth = this.auth;
-    if (auth.failed) throw auth.failed;
+    if (typeof auth.phase === "object") throw auth.phase.error;
     if (auth.relogin) await auth.relogin.catch(() => {});
-    if (!auth.loggedIn) throw new SessionEndedError("Not logged in to Wilma; nothing was sent");
+    if (auth.phase !== "active") throw new SessionEndedError("Not logged in to Wilma; nothing was sent");
     const prefixedPath = this.getPrefixedPath(path);
     const body = (form instanceof URLSearchParams ? form : new URLSearchParams(form as Record<string, string>)).toString();
     const generation = auth.generation;
@@ -772,12 +766,13 @@ export class WilmaSession {
     const ended =
       resp.status === 401 ||
       this.isLoginRedirect(resp) ||
-      (resp.status === 403 && auth.generation === generation && !(await this.sessionAlive()));
+      (resp.status === 403 && auth.generation === generation && !(await this.sessionAlive(resp)));
     if (ended) {
       await resp.body?.cancel();
-      auth.loggedIn = false;
-      auth.endedByWilma = true;
-      auth.onEvent?.("ended");
+      if (auth.generation === generation) {
+        auth.phase = "expired";
+        auth.onEvent?.("ended");
+      }
       // The form belonged to the ended session. Preparing again (a read) continues another program's session, or logs in when allowed.
       throw new SessionEndedError("Wilma ended the session; nothing was sent. Prepare it again.");
     }

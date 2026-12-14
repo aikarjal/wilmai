@@ -431,8 +431,68 @@ pub fn run() {
  * supplies a legacy key, look under both labels and migrate the newest valid
  * entry to v2 without extending its lifetime. Sign-out removes both.
  */
-// Multiple logins can migrate at startup. Keep each file update together.
-static SESSION_FILE: std::sync::Mutex<()> = std::sync::Mutex::new(());
+// Same protocol as wilma-cli/src/file-lock.ts. Never hold during network or keychain calls.
+static SESSION_QUEUE: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+struct SessionLock(std::path::PathBuf);
+
+impl Drop for SessionLock {
+    fn drop(&mut self) {
+        if std::fs::remove_dir(&self.0).is_ok() {
+            if let Some(lock) = self.0.parent() {
+                let _ = std::fs::remove_dir(lock);
+            }
+        }
+    }
+}
+
+impl SessionLock {
+    async fn acquire(path: &std::path::Path) -> Result<Self, String> {
+        use std::{fs, time::{Duration, Instant}};
+        let parent = path.parent().ok_or("No folder for sessions")?;
+        let mut builder = fs::DirBuilder::new();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::DirBuilderExt;
+            builder.mode(0o700);
+        }
+        builder.recursive(true).create(parent).map_err(|e| e.to_string())?;
+        builder.recursive(false);
+        let lock = path.with_extension("json.lock");
+        let mut id = [0u8; 18];
+        getrandom::getrandom(&mut id).map_err(|e| e.to_string())?;
+        let owner = lock.join(id.iter().map(|b| format!("{b:02x}")).collect::<String>());
+        let start = Instant::now();
+        loop {
+            match builder.create(&lock) {
+                Ok(()) => {
+                    builder.create(&owner).map_err(|e| e.to_string())?;
+                    return Ok(Self(owner));
+                }
+                Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {}
+                Err(e) => return Err(e.to_string()),
+            }
+            if start.elapsed() >= Duration::from_secs(5) {
+                return Err("Timed out waiting for the WilmAI file lock".into());
+            }
+            if let Ok(entries) = fs::read_dir(&lock) {
+                let entries: Vec<_> = entries.flatten().collect();
+                let age = fs::metadata(&lock).and_then(|m| m.modified()).ok().and_then(|t| t.elapsed().ok());
+                if age.is_some_and(|age| age > Duration::from_secs(60)) {
+                    for entry in entries {
+                        let name = entry.file_name();
+                        let name = name.to_string_lossy();
+                        if name.len() == 36 && name.bytes().all(|c| c.is_ascii_hexdigit() || c == b'-') {
+                            let _ = fs::remove_dir(entry.path());
+                        }
+                    }
+                    let _ = fs::remove_dir(&lock);
+                }
+            }
+            tokio::time::sleep(Duration::from_millis(15)).await;
+        }
+    }
+}
+
 const SESSION_TTL_MS: u64 = 6 * 60 * 60 * 1000;
 const MAX_STATE_BYTES: usize = 64 * 1024;
 
@@ -597,13 +657,20 @@ fn replace_sessions_file(path: &std::path::Path, next: &str) -> Result<(), Strin
 
 #[tauri::command]
 async fn shared_session_get(login: SessionLogin) -> Result<Option<SharedEntry>, String> {
+    let _turn = SESSION_QUEUE.lock().await;
     let keys = session_keys(&login)?;
-    let _guard = SESSION_FILE.lock().unwrap_or_else(|e| e.into_inner());
     let Some(path) = sessions_path() else { return Ok(None) };
     let Ok(content) = std::fs::read_to_string(&path) else { return Ok(None) };
     let (entry, migrated) = lookup_session(&content, &keys, now_ms());
+    if migrated.is_none() {
+        return Ok(entry);
+    }
+    // A read-only cache must not force another login. After waiting for the
+    // lock, recompute from the latest file, including intervening sign-outs.
+    let Ok(_guard) = SessionLock::acquire(&path).await else { return Ok(entry) };
+    let Ok(latest) = std::fs::read_to_string(&path) else { return Ok(None) };
+    let (entry, migrated) = lookup_session(&latest, &keys, now_ms());
     if let Some(next) = migrated {
-        // A read-only cache must not force another login.
         let _ = replace_sessions_file(&path, &next);
     }
     Ok(entry)
@@ -614,19 +681,25 @@ async fn shared_session_set(login: SessionLogin, state: String) -> Result<(), St
     if state.len() > MAX_STATE_BYTES || !state.contains("Wilma2SID") {
         return Err("Not a WilmAI session".into());
     }
+    let _turn = SESSION_QUEUE.lock().await;
     let keys = session_keys(&login)?;
-    let _guard = SESSION_FILE.lock().unwrap_or_else(|e| e.into_inner());
     let path = sessions_path().ok_or("No home folder")?;
-    let content = std::fs::read_to_string(&path).unwrap_or_default();
+    let _guard = SessionLock::acquire(&path).await?;
+    let content = match std::fs::read_to_string(&path) {
+        Ok(data) => data,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
+        Err(e) => return Err(e.to_string()),
+    };
     replace_sessions_file(&path, &write_session(&content, &keys, &state, now_ms()))
 }
 
 /// The login signed out or forgotten here: its session goes from the file under both labels.
 #[tauri::command]
 async fn shared_session_remove(login: SessionLogin) -> Result<(), String> {
+    let _turn = SESSION_QUEUE.lock().await;
     let keys = session_keys(&login)?;
-    let _guard = SESSION_FILE.lock().unwrap_or_else(|e| e.into_inner());
     let Some(path) = sessions_path() else { return Ok(()) };
+    let _guard = SessionLock::acquire(&path).await?;
     let Ok(content) = std::fs::read_to_string(&path) else { return Ok(()) };
     match remove_sessions(&content, &keys) {
         Some(next) => replace_sessions_file(&path, &next),
@@ -1122,6 +1195,17 @@ mod tests {
         std::env::set_var("WILMAI_CONFIG_PATH", dir.join("config.json"));
         let state = "{\"Wilma2SID\":\"x\"}".to_owned();
         let old = serde_json::json!({ V1: { "state": state, "savedAt": now_ms(), "by": "cli" } });
+        std::fs::write(dir.join("wilmai-sessions.json"), old.to_string()).unwrap();
+        // A CLI writer holds the lock while Home notices a v1 entry.
+        let lock = dir.join("wilmai-sessions.json.lock");
+        let owner = lock.join("12222222-3333-4444-5555-666666666666");
+        std::fs::create_dir_all(&owner).unwrap();
+        let mut read = Box::pin(shared_session_get(login(Some(V1))));
+        assert!(tokio::time::timeout(std::time::Duration::from_millis(40), &mut read).await.is_err());
+        std::fs::write(dir.join("wilmai-sessions.json"), "{}").unwrap();
+        std::fs::remove_dir(&owner).unwrap();
+        std::fs::remove_dir(&lock).unwrap();
+        assert_eq!(read.await.unwrap(), None, "cannot restore a session removed while waiting");
         std::fs::write(dir.join("wilmai-sessions.json"), old.to_string()).unwrap();
         assert_eq!(shared_session_get(login(Some(V1))).await.unwrap().unwrap().state, state);
         assert_eq!(shared_session_get(login(None)).await.unwrap().unwrap().by.as_deref(), Some("cli"));

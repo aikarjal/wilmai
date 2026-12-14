@@ -11,7 +11,7 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 import { notificationsAvailable, showWindow, startNotifications, trayLabels } from "../data/notify";
 import { addDays, today, weekday } from "../data/dates";
 import { examResults, isNewResult } from "../data/grades";
-import { Brand, Icon, Tab } from "./bits";
+import { Brand, Icon } from "./bits";
 import { plural, resolveLanguage, setLanguage, t } from "../i18n";
 import { ChildFilter, DetailsHost, go, hrefFor, navFolded, setFamily, setSegment, tSense, useRoute, type Route } from "./shared";
 import { Wilmas } from "./Wilmas";

@@ -1,3 +1,4 @@
+import { withFileLock } from "./file-lock.js";
 import { chmod, mkdir, readFile, rename, stat, writeFile, rm } from "node:fs/promises";
 import { randomBytes } from "node:crypto";
 import { dirname, resolve } from "node:path";
@@ -123,7 +124,7 @@ async function tightenPermissions(path: string): Promise<void> {
   if (!process.env.WILMAI_CONFIG_PATH) await tighten(dirname(path), 0o700);
 }
 
-export async function saveConfig(config: CliConfig): Promise<void> {
+async function saveConfig(config: CliConfig): Promise<void> {
   const path = getConfigPath();
   await mkdir(dirname(path), { recursive: true, mode: 0o700 });
   await tightenPermissions(path);
@@ -139,9 +140,11 @@ export async function saveConfig(config: CliConfig): Promise<void> {
  * `edit` returns false to leave the file as it is.
  */
 export async function editConfig(edit: (config: CliConfig) => boolean | void | Promise<boolean | void>): Promise<CliConfig> {
-  const config = await loadConfig();
-  if ((await edit(config)) !== false) await saveConfig(config);
-  return config;
+  return withFileLock(getConfigPath(), async () => {
+    const config = await loadConfig();
+    if ((await edit(config)) !== false) await saveConfig(config);
+    return config;
+  });
 }
 
 /** The config as far as it can be read, or null (for `wilma config clear`, the way out of a damaged file). */
@@ -155,7 +158,7 @@ export async function loadConfigLenient(): Promise<CliConfig | null> {
 
 export async function clearConfig(): Promise<void> {
   const path = getConfigPath();
-  await rm(path, { force: true });
+  await withFileLock(path, () => rm(path, { force: true }));
 }
 
 export function obfuscateSecret(value: string): string {

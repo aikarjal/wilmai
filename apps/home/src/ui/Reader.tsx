@@ -6,7 +6,7 @@ import { loginOfId, wilmaPage } from "../data/logins";
 import { showToast } from "./Toast";
 import { slotState, type InvitationSlot as InviteSlot } from "@wilma-client/src/core";
 import { NEEDS_YOU, isNeedsYou, type FeedItem } from "../data/feed";
-import { awaitingReply, type JevAnswer, type MessageRec, type Snapshot } from "../data/model";
+import { awaitingReply, type MessageRec, type Snapshot } from "../data/model";
 import { clock, dateOf, deadlineText, mentionedDates, relativeDay, shortDate, today, whenLong } from "../data/dates";
 import { KINDS, PUPIL_SCOPES, SCOPES, TRIAGE_PUPIL_QS } from "../jev/questions";
 import type { ReplyForm } from "@wilma-client/src/write";
@@ -581,10 +581,6 @@ function JevReading({ item }: { item: FeedItem }) {
       {open ? <JevCard item={item} /> : null}
     </div>
   );
-}
-
-function confidence(answer: JevAnswer | undefined): string {
-  return answer?.type === "choice" ? percent(answer.confidence) : "";
 }
 
 /* Jev's answer names (KINDS, SCOPES) stay English in questions.ts, as model input; they're translated only on screen. */
