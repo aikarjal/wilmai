@@ -125,6 +125,16 @@ export class CredentialsUnavailableError extends Error {
 const REQUEST_TIMEOUT_MS = 30_000;
 const MAX_REDIRECTS = 10;
 
+// A single command can make many requests, including on a resumed session.
+// Keep warnings on stderr so CLI JSON and MCP messages stay intact.
+const warnedHttpOrigins = new Set<string>();
+function warnIfInsecure(url: URL): void {
+  if (url.protocol !== "http:" || ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname)) return;
+  if (warnedHttpOrigins.has(url.origin)) return;
+  warnedHttpOrigins.add(url.origin);
+  console.warn(`[wilmai] Warning: ${url.host} uses unencrypted HTTP. Your password and session could be exposed. Use your school's HTTPS address.`);
+}
+
 const USER_AGENT =
   "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) " +
   "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/123.0 Safari/537.36";
@@ -834,6 +844,7 @@ export class WilmaSession {
     if (url.origin !== origin) {
       throw new APIError("Refusing a request outside Wilma", 400);
     }
+    warnIfInsecure(url);
 
     const baseHeaders = new Headers();
     if (init?.headers) {

@@ -65,6 +65,40 @@ function fakeWilma() {
 
 const profile = { baseUrl: "https://fake.inschool.fi", username: "parent", password: "right" };
 
+// HTTP warnings precede the request, don't stop login or reads, and never print a full URL.
+{
+  const warnings = [];
+  const warn = console.warn;
+  console.warn = (...args) => warnings.push(args.join(" "));
+  try {
+    const wilma = fakeWilma();
+    for (const baseUrl of [profile.baseUrl, "http://localhost", "http://127.0.0.1:8080", "http://[::1]"]) {
+      await WilmaClient.login({ ...profile, baseUrl }, undefined, { transport: wilma.transport });
+    }
+    assert.deepEqual(warnings, []);
+    const baseUrl = "http://school.example/private?token=hidden";
+    const transport = (req) => {
+      assert.equal(warnings.length, 1);
+      return wilma.transport(req);
+    };
+    const client = await WilmaClient.login({ ...profile, baseUrl }, undefined, { transport });
+    assert.equal((await client.students()).length, 1);
+    assert.match(warnings[0], /school\.example.*unencrypted HTTP.*HTTPS/);
+    assert.doesNotMatch(warnings[0], /private|hidden|parent|right/);
+    const resumed = WilmaClient.resumeSession(baseUrl, client.exportSession(), { transport });
+    assert.equal((await resumed.students()).length, 1);
+    assert.equal(warnings.length, 1);
+
+    // Cookies work across ports, but a new origin should warn even without a login POST.
+    const other = WilmaClient.resumeSession("http://school.example:8080", client.exportSession(), { transport: wilma.transport });
+    assert.equal((await other.students()).length, 1);
+    assert.equal(warnings.length, 2);
+    assert.match(warnings[1], /school\.example:8080/);
+  } finally {
+    console.warn = warn;
+  }
+}
+
 // 2. Logging in and reading through a custom transport (cookies from setCookies).
 {
   const wilma = fakeWilma();

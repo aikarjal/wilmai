@@ -18,6 +18,8 @@ Opens a one-time login page in your browser: pick your school's Wilma and log in
 
 Without a browser: `wilma login --tenant <url|city> --username <name>` with the password in `WILMA_PASSWORD` or piped via `--password-stdin`. Or set `WILMA_TENANT`, `WILMA_USERNAME`, `WILMA_PASSWORD` (and `WILMA_TOTP_SECRET`) and skip the saved login.
 
+Use your school's HTTPS address. For a remote HTTP address, the login page shows a warning and the client warns on stderr once per origin per process. Direct requests still proceed and JSON output is unchanged. Proxies still require HTTPS.
+
 The CLI and MCP server cache sessions in `wilmai-sessions.json`, even for environment logins. Treat this file like a password. Set `WILMAI_NO_SESSION_CACHE=1` to skip caching.
 
 New sessions use only the Wilma address and username for their label. For file and environment logins, the first lookup also checks the old password-based label, keeps the newest valid session and removes the matching old label. No manual migration is needed. If you share sessions across programs, use CLI or extension 2.5.0 or later and Home 0.4.0 or later. Older versions cannot find sessions saved only under the new label.

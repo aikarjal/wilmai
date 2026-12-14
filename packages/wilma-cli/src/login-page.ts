@@ -60,6 +60,7 @@ export function renderLoginPage(opts: LoginPageOptions): string {
       schoolHint: "Type your city or school name",
       schoolHelp: "Start typing, then pick your Wilma from the list. Or tap your city:",
       change: "Change",
+      insecureHttp: "This address uses unencrypted HTTP. Your password and session could be exposed. Use your school's HTTPS address.",
       noResults: "No Wilma found. Many schools use their city's Wilma, so try the city or municipality. You can also paste the address, e.g. https://yourcity.inschool.fi",
       taken: "This Wilma is here already. To use another username there, press Log in again on its row.",
       username: "Wilma username",
@@ -122,6 +123,7 @@ export function renderLoginPage(opts: LoginPageOptions): string {
       schoolHint: "Kirjoita kaupunki tai koulun nimi",
       schoolHelp: "Ala kirjoittaa ja valitse Wilmasi listalta. Tai napauta kaupunkiasi:",
       change: "Vaihda",
+      insecureHttp: "Tämä osoite käyttää salaamatonta HTTP-yhteyttä. Salasanasi ja istuntosi voivat päätyä sivullisille. Käytä koulusi HTTPS-osoitetta.",
       noResults: "Wilmaa ei löytynyt. Monen koulun Wilma löytyy kaupungin tai kunnan nimellä, joten kokeile sitä. Voit myös liittää osoitteen, esim. https://kaupunki.inschool.fi",
       taken: "Tämä Wilma on jo täällä. Jos haluat käyttää siinä toista käyttäjätunnusta, paina sen kohdalla Kirjaudu uudelleen.",
       username: "Wilma-käyttäjätunnus",
@@ -325,7 +327,8 @@ export function renderLoginPage(opts: LoginPageOptions): string {
 
   const $ = (id) => document.getElementById(id);
   const text = (id, value) => { $(id).textContent = value; };
-  const hostOf = (url) => { try { return new URL(url).host; } catch { return url; } };
+  const parseUrl = (url) => { try { return new URL(url); } catch { return null; } };
+  const hostOf = (url) => parseUrl(url)?.host ?? url;
   const focus = (id) => setTimeout(() => $(id) && $(id).focus(), 0);
   const el = (tag, props = {}, ...children) => {
     const node = Object.assign(document.createElement(tag), props);
@@ -475,6 +478,10 @@ export function renderLoginPage(opts: LoginPageOptions): string {
       box.append(el("div", { className: "school-top" }, el("span", { className: "label", textContent: label }), cancel), el("div", { className: "chosen" },
         el("div", {}, el("span", { textContent: d.tenant.name || d.tenant.url }), el("small", { textContent: d.tenant.url })),
         d.mfa ? null : el("button", { type: "button", className: "link", textContent: t.change, onclick: () => { d.tenant = null; d.error = ""; render(); focus(id); } })));
+      const url = parseUrl(d.tenant.url);
+      if (url?.protocol === "http:" && !["localhost", "127.0.0.1", "[::1]"].includes(url.hostname)) {
+        box.append(el("p", { className: "error", role: "alert", textContent: t.insecureHttp }));
+      }
       return box;
     }
     const input = el("input", { id, autocomplete: "off", spellcheck: false, placeholder: t.schoolHint });
