@@ -38,6 +38,7 @@ import { parseCliArgs, type Flags, type ParsedCommand } from "./cli-args.js";
 import { commandHelp, generalHelp } from "./cli-help.js";
 import { compactText, formatText, messageLine, newsLine } from "./cli-output.js";
 import { ENV_VARS, accountFor, chooseSecretStore, isMfaFailure, mfaCallbackFor, resolveAccounts, saveTotpSecret, verifyLoginSession } from "./credentials.js";
+import { handleProxy, savedTransport } from "./cli-proxy.js";
 import { handleSecrets } from "./cli-secrets.js";
 import { deleteKnownEntries, runBackgroundMoves } from "./secret-moves.js";
 import { abandonedKeychainCalls, keychainKind, readBackLoginSecrets, SecretStoreError, secretErrorMessage, type SecretStoreSetting } from "./secret-store.js";
@@ -46,7 +47,7 @@ import { createUniqueDownloadFile } from "./downloads.js";
 import { HOME, homeText } from "./home.js";
 import { openBrowser, startLoginServer } from "./login-server.js";
 import { runMcpServer } from "./mcp.js";
-import { claimNotice, cliUpdateNotice, isNewerVersion, latestWithin, startUpdateCheck, updateChecksEnabled, type UpdateCheck } from "./update-check.js";
+import { installKind, claimNotice, cliUpdateNotice, isNewerVersion, latestWithin, startUpdateCheck, updateChecksEnabled, type UpdateCheck } from "./update-check.js";
 import { toAgentJson } from "./output-json.js";
 import { clearSessions, fileSessionStore } from "./session-store.js";
 import { normalizeTenantUrl, resolveTenant, searchTenants } from "./tenant-search.js";
@@ -102,7 +103,8 @@ async function main() {
   // Explicit per-process opt-in, before either CLI or stdio MCP constructs a session.
   // Never pick up generic proxy settings or put a secret in command arguments.
   const { WILMAI_PROXY: endpoint, WILMAI_PROXY_TOKEN: token, WILMAI_PROXY_UPSTREAM: upstream } = process.env;
-  if (endpoint !== undefined || token !== undefined || upstream !== undefined) {
+  const managingProxy = argv[0] === "config" && argv[1] === "proxy";
+  if (!managingProxy && (endpoint !== undefined || token !== undefined || upstream !== undefined)) {
     try {
       setDefaultTransport(createProxyTransport(endpoint ?? "", token, upstream));
     } catch (error) {
@@ -111,6 +113,8 @@ async function main() {
       process.exitCode = 2;
       return;
     }
+  } else if (installKind() !== "claude-desktop") {
+    setDefaultTransport(savedTransport);
   }
 
   // MCP mode speaks JSON-RPC on stdout: no update checks or notices.
@@ -153,7 +157,7 @@ async function runCommand(argv: string[]) {
     return;
   }
   if (command === "help" || flags.help) {
-    const topic = command === "help" ? args[0] : command;
+    const topic = command === "help" ? args[0] : action === "proxy" ? "config proxy" : command;
     const text = topic ? commandHelp(topic) : generalHelp();
     if (!text) throw new WilmaAiError("unknown_command", `No help for "${topic}". See wilma --help.`);
     console.log(text);
@@ -189,6 +193,7 @@ async function runCommand(argv: string[]) {
       await handleUpdate();
       return;
     case "config": {
+      if (action === "proxy") return handleProxy(args, out);
       if (action === "secrets") {
         await handleSecrets(args[0] as SecretStoreSetting | undefined, out);
         return;

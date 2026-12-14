@@ -13,7 +13,7 @@ export function websocketAgent(origin: string, token: string, upstream?: string)
     keepAliveTimeout: 1000,
     keepAliveMaxTimeout: 2000,
     connect({ hostname, protocol, port }, callback) {
-      const error = new Error("WebSocket connection failed");
+      const error = Object.assign(new Error("WebSocket connection failed"), { proxyStatus: 0, proxyCode: "" });
       if (protocol !== "https:" || (port && port !== "443") || !/^[a-z0-9-]+\.inschool\.fi$/.test(hostname)) {
         callback(error, null);
         return;
@@ -32,7 +32,16 @@ export function websocketAgent(origin: string, token: string, upstream?: string)
         ws.terminate();
         callback(error, null);
       }
-      ws.once("error", fail);
+      ws.once("unexpected-response", (_request, response) => {
+        error.proxyStatus = response.statusCode ?? 0;
+        response.destroy();
+        fail();
+      });
+      function connectionError(cause: NodeJS.ErrnoException) {
+        error.proxyCode = cause.code ?? "";
+        fail();
+      }
+      ws.once("error", connectionError);
       ws.once("close", fail);
       ws.once("open", () => {
         if (settled) return;
@@ -43,7 +52,7 @@ export function websocketAgent(origin: string, token: string, upstream?: string)
         });
         stream.on("error", () => socket.destroy(error));
         socket.once("close", () => ws.terminate());
-        socket.once("error", fail);
+        socket.once("error", connectionError);
         socket.once("secureConnect", () => {
           if (settled) return socket.destroy();
           settled = true;

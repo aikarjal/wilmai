@@ -42,7 +42,15 @@ export function savedStudent(s: SavedStudent): SavedStudent {
   return { studentNumber: s.studentNumber, name: s.name, ...(s.role ? { role: s.role } : {}) };
 }
 
+export interface ProxyRoute {
+  url: string;
+  upstream?: "auto";
+  source: "file" | "helper" | "env" | "export";
+  reference: string;
+}
+
 export interface CliConfig {
+  proxies?: Record<string, ProxyRoute>;
   profiles: StoredProfile[];
   lastProfileId?: string | null;
   /** Where new secrets go: "file" (default), "auto" or "keychain" (`wilma config secrets`). */

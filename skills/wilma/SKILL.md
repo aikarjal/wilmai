@@ -1,6 +1,6 @@
 ---
 name: wilma
-version: 2.7.0
+version: 2.8.0
 description: Access Finland's Wilma school system from AI agents, for parents (and students with their own login). Fetch schedules, homework, exams, grades and the gradebook, lesson notes (merkinnät) and absence summaries, messages with replies, news, printouts and linked news resources — through the WilmAI MCP tools (`wilma_*`) when connected, or the wilma CLI. Start with a summary, drill into messages and news, and fetch linked attachments. Requires wilma-cli 2.0+.
 metadata:
   {
@@ -207,8 +207,9 @@ Use the configured connection for the requested task. Direct access is the defau
 
 - On `login_blocked`, stop retrying that tenant. Explain that the school refused this network before it received a password. Keep the saved login. A wrong password, MFA prompt or timeout alone does not establish a network block.
 - Suggest an allowed network first. Only if the tenant blocks the agent and the school and agent provider permit it, offer the [self-hosting guide](https://github.com/aikarjal/wilmai/tree/main/apps/proxy). Hosted access is planned. There is no shared service.
-- For an approved deployment, set `WILMAI_PROXY` to the operator’s HTTPS origin for CONNECT. With CLI or MCP 2.7.0+, use a `wss://` origin instead if a managed agent needs a WebSocket handshake for vault substitution. Scope the raw token to the gateway host and `X-Wilma-Proxy-Token`. Pass the placeholder in `WILMAI_PROXY_TOKEN`. Set `WILMAI_PROXY_UPSTREAM` only if WSS must use an approved outbound proxy.
-- Never switch routes automatically, ask for secrets in chat or store them in notes. Keep the proxy limited to the affected tenant in a separate process. Check with `wilma_account` or `wilma students` after setup. A fresh login may sign the user out elsewhere.
+- For an approved deployment, check `wilma config proxy --help`. If supported, import a dedicated mounted agent file with `wilma config proxy import FILE`. A directory file covers all schools. For a single affected school use `--tenant HOST`. Home has its own settings and token. Set it up as the service user with `--token-file`, `--token-env` (variable name only) or a trusted `--token-helper` that prints the current vault placeholder. Use `--upstream auto` only for WSS that requires the runtime’s HTTPS_PROXY. Check `wilma config proxy status` for overrides and run `wilma config proxy doctor --tenant HOST` in the actual worker. Use ordinary commands afterwards. Never create a CLI wrapper or persist a placeholder.
+- For older versions or a process-wide override, set `WILMAI_PROXY` to the operator’s HTTPS origin for CONNECT. With CLI or MCP 2.7.0+, use a `wss://` origin instead if a managed agent needs a WebSocket handshake for vault substitution. Scope the raw token to the gateway host and `X-Wilma-Proxy-Token`. Pass the placeholder in `WILMAI_PROXY_TOKEN`. Set `WILMAI_PROXY_UPSTREAM` only if WSS must use an approved outbound proxy.
+- Never switch routes automatically, ask for secrets in chat or store them in notes. When using process-wide settings, isolate the affected tenant in a separate process. Check with `wilma_account` or `wilma students` after setup. A fresh login may sign the user out elsewhere.
 
 ### Other errors
 

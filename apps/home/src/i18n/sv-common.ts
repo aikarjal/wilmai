@@ -1,5 +1,24 @@
 /* Swedish for common. Keys are the English text exactly as in t(). */
 export const SV_COMMON: Record<string, string> = {
+  // Wilma connection
+  "Advanced": "Avancerat",
+  "Wilma connection": "Anslutning till Wilma",
+  "All schools": "Alla skolor",
+  "Home connects directly by default. Only import a file from a trusted relay if your school allows it. This affects Home alone.": "Home ansluter direkt som standard. Importera bara en fil från en betrodd proxyserver om skolan tillåter det. Inställningen gäller bara Home.",
+  "Choose a valid .env file exported for Home by the relay.": "Välj en giltig .env-fil som proxyservern har skapat för Home.",
+  "Could not reach this school. Check the gateway, token and allowed schools.": "Kunde inte nå skolan. Kontrollera proxyservern, åtkomstnyckeln och tillåtna skolor.",
+  "This school uses a direct connection.": "Den här skolan använder en direktanslutning.",
+  "Remove an unused school override before adding another.": "Ta bort en oanvänd skolspecifik inställning först.",
+  "Could not access Home’s proxy settings. Check your keychain and try again.": "Kunde inte öppna Homes proxyinställningar. Kontrollera nyckelringen och försök igen.",
+  "Saved in Home’s keychain. You can remove the imported file.": "Sparat i Homes nyckelring. Du kan ta bort den importerade filen.",
+  "Removed from Home. Other saved routes still apply.": "Borttagen från Home. Övriga sparade anslutningar gäller fortfarande.",
+  "Reached {host} through the proxy without signing in.": "Nådde {host} via proxyservern utan att logga in.",
+  "Remove proxy": "Ta bort proxyserver",
+  "Use this gateway for": "Använd proxyservern för",
+  "Saving will replace the gateway for this selection.": "Den tidigare proxyservern för valet ersätts när du sparar.",
+  "Import proxy file…": "Importera proxyfil…",
+  "Choose a school to test": "Välj en skola att testa",
+  "Check connection": "Testa anslutningen",
   // Updates
   "Check for app updates…": "Sök efter appuppdateringar…",
   "Couldn't check for updates. Try again when you're online.": "Kunde inte söka efter uppdateringar. Försök igen när du har nätanslutning.",

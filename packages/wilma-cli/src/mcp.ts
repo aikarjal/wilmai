@@ -5,6 +5,7 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import { AuthenticationError, CredentialsUnavailableError, LoginBlockedError } from "@wilm-ai/wilma-client";
+import { withProxyScope } from "./cli-proxy.js";
 import { runBackgroundMoves } from "./secret-moves.js";
 import { SecretStoreError } from "./secret-store.js";
 import { type WilmaAccess, useSessionStore } from "./agent-data.js";
@@ -100,7 +101,7 @@ async function withAccess(run: (access: WilmaAccess) => Promise<CallToolResult>)
   if (!accounts.length) return startBrowserLogin();
   const access = createAccess(accounts);
   try {
-    return await run(access);
+    return await withProxyScope(config, () => run(access));
   } catch (err) {
     const secret = keychainFailure(err);
     if (secret) return textResult(secret, true);
@@ -211,7 +212,8 @@ function createWilmaMcpServer(version: string): McpServer {
     },
     async () => {
       try {
-        return json(await logoutAccounts(await resolveAccounts(await loadConfig())));
+        const config = await loadConfig();
+        return json(await withProxyScope(config, async () => logoutAccounts(await resolveAccounts(config))));
       } catch (err) {
         const message = err instanceof Error ? err.message : String(err);
         return textResult(["Couldn't log out of Wilma; an open session was kept, so this can be tried again.", message].join("\n"), true);

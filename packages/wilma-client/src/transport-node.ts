@@ -26,6 +26,22 @@ async function send(request: WilmaRequest, dispatcher?: Dispatcher): Promise<Wil
 
 export const nodeTransport: WilmaTransport = (request) => send(request);
 
+// Only return fixed advice. Neither upstream response text nor error objects
+// are safe to send to a console, an agent or an MCP client.
+function proxyHint(error: unknown): string {
+  const cause = (error as Error | undefined)?.cause as
+    (NodeJS.ErrnoException & { proxyCode?: string; proxyStatus?: number }) | undefined;
+  const code = cause?.proxyCode || cause?.code || "";
+  const status = cause?.proxyStatus || Number(/^Proxy response \((\d{3})\) !== 200 when HTTP Tunneling$/.exec(cause?.message ?? "")?.[1]);
+  if (status === 401 || status === 407) return "Check the gateway token, vault header and any upstream authentication.";
+  if (status === 403) return "Check that the gateway allows this exact school hostname.";
+  if (status === 429) return "Connection limit reached. Wait before retrying and reduce parallel requests.";
+  if (code === "ENOTFOUND" || code === "EAI_AGAIN") return "Check DNS for the gateway or configured outbound proxy.";
+  if (/CERT|TLS|SELF_SIGNED|UNABLE_TO_VERIFY/.test(code)) return "Check both TLS certificate chains and the runtime trust store. Keep verification enabled.";
+  if (code === "ECONNREFUSED" || code === "ETIMEDOUT" || code === "UND_ERR_CONNECT_TIMEOUT") return "Check the gateway port, firewall and outbound proxy.";
+  return "Check gateway reachability, token, transport and tenant allowlist.";
+}
+
 /** One reusable CONNECT or WebSocket pool per configuration. Only the proxy sees
  * its authorization header. Never include proxy settings in error messages. */
 export function createProxyTransport(endpoint: string, token?: string, upstream?: string): WilmaTransport & { close(): Promise<void> } {
@@ -61,7 +77,7 @@ export function createProxyTransport(endpoint: string, token?: string, upstream?
       // Do not surface arbitrary proxy response details, credentials or URLs.
       throw new NetworkError(
         "Could not reach Wilma through the HTTPS proxy. Check the proxy token, certificates and allowed destinations.",
-        { code: "PROXY_CONNECTION" },
+        { code: "PROXY_CONNECTION", hint: proxyHint(error) },
       );
     }
   };

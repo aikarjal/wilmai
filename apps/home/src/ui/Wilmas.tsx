@@ -1,3 +1,4 @@
+import { ProxySettings } from "./ProxySettings";
 /*
  * The Wilma page (data/logins.ts): everything about signing in, on one page. It shows whenever not every Wilma of the
  * family is signed in (at first, after signing out, when Wilma ends a session), and from the app (#/wilmas).
@@ -301,6 +302,7 @@ function PageSettings({ family, onClose }: { family: boolean; onClose: () => voi
         <h3>{t("Staying signed in")}</h3>
         <SigningIn />
       </section>
+      <ProxySettings compact />
       {/* The choices count as they're made: Done goes back. */}
       <button type="button" className="btn btn-primary wilmas-go" onClick={onClose}>
         {t("All set")}

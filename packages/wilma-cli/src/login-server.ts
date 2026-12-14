@@ -2,6 +2,7 @@ import { createServer, type IncomingMessage, type ServerResponse } from "node:ht
 import { randomBytes } from "node:crypto";
 import { spawn } from "node:child_process";
 import { AuthenticationError, LoginBlockedError } from "@wilm-ai/wilma-client";
+import { withProxyScope } from "./cli-proxy.js";
 import { getConfigPath, loadConfig, editConfig, type StoredProfile } from "./config.js";
 import { roleOf } from "./agent-data.js";
 import { removeLogin, saveVerifiedLogin, setHiddenChildren } from "./access.js";
@@ -209,7 +210,7 @@ export async function startLoginServer(
       try {
         // Where the password goes is settled before Wilma is contacted (a login that can't be saved costs no code).
         const choice = await chooseSecretStore(before, wilmaUrl, username);
-        const { client, students } = await verifyLoginSession({ tenantUrl, username, password, totpSecret });
+        const { client, students } = await withProxyScope(before, () => verifyLoginSession({ tenantUrl, username, password, totpSecret }));
         // Saved first, then this verified session kept for the assistant's first questions (no second login or code).
         const stored = await saveVerifiedLogin(
           { tenantUrl: wilmaUrl, tenantName: body.tenantName ?? null, username, password, totpSecret, students },

@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import { execFile, execFileSync, spawn } from "node:child_process";
 import { once } from "node:events";
-import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:https";
 import { createServer as createEgress } from "node:http";
 import { connect } from "node:net";
@@ -31,19 +31,23 @@ function issue(action, name) {
   return values[1].split("=")[1];
 }
 const wss = process.argv.includes("--wss");
-const school = "fixture.inschool.fi";
+const directory = process.argv.includes("--home");
+const school = directory ? "helsinki.inschool.fi" : "fixture.inschool.fi";
+const known = JSON.parse(readFileSync(new URL("../../wilma-client/tenant_list.json", import.meta.url))).wilmat;
+assert.deepEqual(readFileSync(join(relay, "src/schools.txt"), "utf8").trim().split("\n"),
+  [...new Set(known.map(t => new URL(t.url).hostname))].sort(), "Refresh the relay school directory");
 const calls = [];
 let proxy, origin, mcp, egress;
 function certificate(name, alt) {
   const key = join(dir, name + ".key");
   const cert = join(dir, name + ".crt");
   execFileSync("openssl", ["req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "1",
-    "-subj", "/CN=" + name, "-addext", "subjectAltName=" + alt, "-keyout", key, "-out", cert], { stdio: "ignore" });
+    "-subj", "/CN=" + name, "-addext", "subjectAltName=" + alt, "-addext", "basicConstraints=critical,CA:FALSE", "-keyout", key, "-out", cert], { stdio: "ignore" });
   return { key: readFileSync(key), cert: readFileSync(cert) };
 }
 try {
   const outer = certificate("proxy", "DNS:localhost,IP:127.0.0.1");
-  const inner = certificate("school", "DNS:" + school + ",DNS:localhost");
+  const inner = certificate("school", "DNS:" + school + ",DNS:localhost,DNS:ahlman.inschool.fi");
   const roots = join(dir, "roots.pem");
   writeFileSync(roots, Buffer.concat([outer.cert, inner.cert]));
   mkdirSync(join(dir, "secrets"));
@@ -82,7 +86,7 @@ try {
   });
   await once(origin.listen(0, "127.0.0.1"), "listening");
   proxy = spawn(binary, ["--exact", "tests::loopback_fixture", "--ignored", "--nocapture"], {
-    cwd: dir, env: { WILMAI_DIAGNOSTICS: "1", WILMAI_TENANT_HOST: school, FIXTURE_PORT: String(origin.address().port) },
+    cwd: dir, env: { WILMAI_DIAGNOSTICS: "1", WILMAI_TENANT_HOST: directory ? "directory" : school, FIXTURE_PORT: String(origin.address().port) },
   });
   let output = "";
   proxy.stderr.on("data", (chunk) => { output += chunk; });
@@ -144,7 +148,9 @@ try {
   // A direct fallback would reach this trusted local server and populate calls.
   assert.equal((await run({ WILMA_TENANT: "https://localhost:" + origin.address().port })).cause, "PROXY_CONNECTION");
   assert.equal((await run({ WILMA_TENANT: "http://localhost:" + origin.address().port })).cause, "PROXY_CONFIG");
-  assert.equal((await run({ WILMAI_PROXY_TOKEN: "hidden-value" })).cause, "PROXY_CONNECTION");
+  const denied = await run({ WILMAI_PROXY_TOKEN: "hidden-value" });
+  assert.equal(denied.cause, "PROXY_CONNECTION");
+  assert.match(denied.hint, /token/);
   if (wss) assert.equal((await run({ WILMA_TENANT: "https://other.inschool.fi" })).cause, "PROXY_CONNECTION");
   assert.equal((await run({ WILMA_TENANT: "https://other.invalid" })).cause, "PROXY_CONNECTION");
   // Trust only one of the two TLS peers. Both cases must fail closed.
@@ -174,6 +180,133 @@ try {
   assert.equal(calls.filter((c) => c === "POST /login").length, 1, "MCP reused the CLI session");
   await mcp.close();
   mcp = undefined;
+  // The new service processes share only config and a credential reference.
+  const { WILMAI_PROXY: gateway, WILMAI_PROXY_TOKEN, WILMAI_PROXY_UPSTREAM: upstream, ...service } = env;
+  if (wss) service.HTTPS_PROXY = upstream;
+  const secret = join(dir, "mounted token");
+  const helper = join(dir, "vault helper");
+  writeFileSync(secret, second + "\n", { mode: 0o400 });
+  const script = "#!/bin/sh\n[ $# = 0 ] && [ -z \"$WILMA_PASSWORD\" ] || exit 1\ncat '" + secret + "'\n";
+  writeFileSync(helper, script, { mode: 0o700 });
+  const setup = ["set", "--tenant", school, "--url", gateway, ...(wss ? ["--upstream", "auto"] : [])];
+  async function config(args, success = true, overrides = {}) {
+    const result = await promisify(execFile)(process.execPath, [cli, "config", "proxy", ...args, "--json"], {
+      env: { ...service, ...overrides }, timeout: 15000,
+    }).catch(e => e);
+    for (const value of [...credentials, "hidden-value"]) assert.ok(!(result.stdout + result.stderr).includes(value));
+    const data = JSON.parse(result.stdout);
+    assert.equal(data.status === "error", !success, JSON.stringify(data));
+    return data;
+  }
+  if (!wss) {
+    const agent = join(dir, "agent.env");
+    const legacyExport = `WILMAI_PROXY=${gateway}\nWILMAI_PROXY_TOKEN=${second}\n`;
+    const currentExport = `# WILMAI_TENANT_HOST=${school}\n` + legacyExport;
+    writeFileSync(agent, legacyExport, { mode: 0o600 });
+    await config(["import", agent], false);
+    await config(["import", agent, "--tenant", school]);
+    await config(["doctor"]);
+    await config(["remove"]);
+    writeFileSync(agent, currentExport);
+    await config(["import", agent, "--tenant", "wrong.inschool.fi"], false);
+    await config(["import", agent]);
+    assert.equal((await config(["status"])).routes[0].source, "export");
+    assert.ok((await config(["doctor"])).checks.includes("connect"));
+    if (directory) {
+      await config(["remove", "--tenant", school]);
+      writeFileSync(agent, currentExport.replace(school, "directory"));
+      await config(["import", agent]);
+      await config(["doctor", "--tenant", "ahlman.inschool.fi"]);
+      assert.equal((await config(["status"])).routes[0].tenant, "all");
+      await config([...setup, "--token-file", join(dir, "absent")]);
+      await config(["doctor", "--tenant", school], false);
+      await config(["remove", "--tenant", school]);
+      const cwd = fileURLToPath(new URL("../../../apps/home/src-tauri/", import.meta.url));
+      const before = calls.length;
+      await promisify(execFile)("cargo", ["test", "--locked", "--lib", "proxy::tests::home_connect", "--", "--ignored", "--exact"],
+        { cwd, env: { ...process.env, WILMAI_CONFIG_PATH: service.WILMAI_CONFIG_PATH, WILMAI_TEST_ROOTS: roots, WILMAI_TEST_AGENT: agent }, timeout: 180000 });
+      assert.equal(calls.length, before + 2);
+    }
+    writeFileSync(agent, currentExport.replace("localhost", "different.invalid"));
+    assert.equal((await config(["doctor"], false)).failed, "credential");
+    writeFileSync(agent, currentExport + "WILMAI_PROXY_TOKEN=hidden-value\n");
+    await config(["import", agent], false);
+    writeFileSync(agent, currentExport + "UNEXPECTED=$(exit 1)\n");
+    await config(["import", agent], false);
+    writeFileSync(agent, currentExport);
+    chmodSync(agent, 0o644);
+    await config(["import", agent], false);
+    chmodSync(agent, 0o600);
+    await config(["remove"]);
+  }
+  const general = ["set", ...setup.slice(3)];
+  await config([...general, "--token-file", secret]);
+  assert.equal((await config(["status", "--tenant", school])).routes[0].tenant, "all");
+  await config([...setup, "--token-env", "MISSING"]);
+  await config(["doctor", "--tenant", school], false);
+  await config(["remove", "--tenant", school]);
+  await config(["doctor"]);
+  await config(["remove"]);
+  await config([...setup, "--token-file", secret]);
+  assert.equal((await config(["test"])).status, "reachable");
+  await config([...setup, "--token-env", "GATEWAY_SECRET"]);
+  await config(["test"], false);
+  assert.equal((await config(["doctor"], false)).failed, "credential");
+  await config(["test"], true, { GATEWAY_SECRET: second });
+  await config([...setup, "--token-helper", helper, "--home"], false);
+  await config([...setup, "--token-helper", helper]);
+  const diagnosis = await config(["doctor"]);
+  assert.ok(diagnosis.checks.includes(wss ? "websocket" : "connect"));
+  assert.equal((await config(["status"], true, { WILMAI_PROXY_TOKEN: "hidden-value" })).envOverride, true);
+  await config([...setup, "--token-helper", "relative"], false);
+  await config([...setup, "--token-env", "A", "--token-file", secret], false);
+  await config(["test"], false, { WILMAI_PROXY: gateway, WILMAI_PROXY_TOKEN: second });
+  if (wss) await config(["test"], false, { HTTPS_PROXY: undefined });
+  const savedConfig = readFileSync(service.WILMAI_CONFIG_PATH, "utf8");
+  for (const value of [...credentials, upstream].filter(Boolean)) assert.ok(!savedConfig.includes(value));
+  const plain = { WILMAI_PROXY: undefined, WILMAI_PROXY_TOKEN: undefined, WILMAI_PROXY_UPSTREAM: undefined, ...service };
+  await run(plain, true);
+  mcp = new Client({ name: "saved-proxy-test", version: "1" });
+  await mcp.connect(new StdioClientTransport({ command: process.execPath, args: [cli, "mcp"], env: service, stderr: "pipe" }));
+  const account = () => mcp.callTool({ name: "wilma_account", arguments: {} });
+  assert.ok(!(await account()).isError);
+  const count = calls.length;
+  writeFileSync(helper, "#!/bin/sh\necho hidden-value >&2\nexit 1\n");
+  assert.equal((await config(["status"])).routes[0].source, "helper");
+  assert.equal((await run(plain)).cause, "PROXY_CONFIG");
+  const failed = await account();
+  assert.ok(failed.isError && !JSON.stringify(failed).includes("hidden-value"));
+  assert.equal(calls.length, count);
+  // The packaged desktop extension ignores even an all-school CLI proxy.
+  // A raw local TLS fixture exercises direct login without external calls.
+  await config([...general, "--token-helper", helper]);
+  const localTenant = "https://localhost:" + origin.address().port;
+  const extension = new Client({ name: "desktop-isolation", version: "1" });
+  try {
+    await extension.connect(new StdioClientTransport({ command: process.execPath, args: [cli, "mcp"],
+      env: { ...service, WILMAI_INSTALL: "claude-desktop", WILMA_TENANT: localTenant }, stderr: "pipe" }));
+    const response = await extension.callTool({ name: "wilma_account", arguments: {} });
+    assert.ok(!response.isError, "extension should use the direct fixture");
+  } finally {
+    await extension.close();
+  }
+  await config(["remove"]);
+  const directCount = calls.length;
+  assert.ok(directCount > count);
+  // An unrelated tenant still goes directly, even with a broken helper.
+  const localUrl = "https://localhost:" + origin.address().port + "/login";
+  await promisify(execFile)(process.execPath, ["--input-type=module", "-e",
+    `import {savedTransport} from "${new URL("../dist/cli-proxy.js", import.meta.url)}";
+    const reply = await savedTransport({url: "${localUrl}", method:"GET", headers:{}});
+    await reply.body.cancel();`], { env: service, timeout: 10000 });
+  assert.equal(calls.length, directCount + 1);
+  writeFileSync(helper, script);
+  assert.ok(!(await account()).isError);
+  await mcp.close();
+  mcp = undefined;
+  assert.equal(calls.filter(c => c === "POST /login").length, 2, "one login for each of the two test tenants");
+  await config(["remove"]);
+  assert.deepEqual((await config(["status"])).routes, []);
   const held = [];
   function open() {
     const socket = tlsConnect({ host: "127.0.0.1", servername: "localhost", port: Number(port), ca: outer.cert });

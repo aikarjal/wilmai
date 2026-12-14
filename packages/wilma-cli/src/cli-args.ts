@@ -78,6 +78,11 @@ export function parseCliArgs(argv: string[]): ParsedCommand {
   const positionals: string[] = [];
   const first = argv.find((arg) => !arg.startsWith("-"));
   const firstCommand = first ? (ALIASES[first] ?? first) : null;
+  if (firstCommand === "config" && argv[argv.indexOf(first!) + 1] === "proxy") {
+    const raw = argv.slice(argv.indexOf(first!) + 2);
+    const args = raw.filter(arg => !["--json", "--text", "--help", "-h"].includes(arg));
+    return { command: "config", action: "proxy", args, flags: { help: raw.includes("--help") || raw.includes("-h") }, raw };
+  }
   // Login and the MCP server take their own options.
   if (firstCommand === "login" || firstCommand === "mcp") {
     const at = argv.indexOf(first!);

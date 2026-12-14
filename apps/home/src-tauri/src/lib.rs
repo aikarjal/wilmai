@@ -1,11 +1,12 @@
 //! WilmAI Home's native side. The window shows the web app; these commands
 //! do what a web page can't: send one request to the school's Wilma, or to
-//! OpenAI, from this computer. They keep nothing. Cookies, the key and all
-//! data stay in the window's own storage. The menu bar icon, the closed
+//! OpenAI, from this computer. The native side also manages keychain
+//! entries, optional Home proxy routes and shared Wilma sessions. The menu bar icon, the closed
 //! window and notifications are in shell.rs.
 
 
 mod shell;
+mod proxy;
 mod local_ai;
 #[cfg(all(feature = "local-ai", not(all(target_os = "macos", target_arch = "aarch64"))))]
 compile_error!("Local AI needs Apple Silicon macOS; build without the local-ai feature on this target.");
@@ -44,18 +45,17 @@ fn wilma_hosts() -> &'static HashSet<String> {
     })
 }
 
+fn http_builder() -> reqwest::ClientBuilder {
+    reqwest::Client::builder()
+        // The app follows redirects itself, so it sees every cookie and the login page.
+        .redirect(reqwest::redirect::Policy::none())
+        .connect_timeout(Duration::from_secs(20))
+        .timeout(Duration::from_secs(60))
+}
+
 fn http() -> &'static reqwest::Client {
     static CLIENT: OnceLock<reqwest::Client> = OnceLock::new();
-    CLIENT.get_or_init(|| {
-        reqwest::Client::builder()
-            // The app follows redirects itself, so it sees every cookie and the login page.
-            .redirect(reqwest::redirect::Policy::none())
-            // Slow computers on proxied school networks need longer than a home connection.
-            .connect_timeout(Duration::from_secs(20))
-            .timeout(Duration::from_secs(60))
-            .build()
-            .expect("HTTP client")
-    })
+    CLIENT.get_or_init(|| http_builder().build().expect("HTTP client"))
 }
 
 #[derive(Deserialize)]
@@ -116,10 +116,12 @@ async fn wilma_send(wire: WireRequest) -> Result<WireResponse, String> {
     if url.scheme() != "https" || !wilma_hosts().contains(&host) {
         return Err(format!("Not a known Wilma: {host}"));
     }
+    let routed = proxy::client(&url).await?;
+    let client = routed.as_ref().unwrap_or_else(|| http());
     let mut request = if wire.method == "POST" {
-        http().post(url.clone()).body(wire.body.unwrap_or_default())
+        client.post(url.clone()).body(wire.body.unwrap_or_default())
     } else {
-        http().get(url.clone())
+        client.get(url.clone())
     };
     request = request.header(USER_AGENT, BROWSER_UA).header(REFERER, format!("https://{host}/"));
     if let Some(cookie) = wire.cookie.filter(|c| !c.is_empty()) {
@@ -131,7 +133,13 @@ async fn wilma_send(wire: WireRequest) -> Result<WireResponse, String> {
     for (name, value) in passed_headers(&wire.headers) {
         request = request.header(name, value);
     }
-    let response = request.send().await.map_err(|e| format!("Couldn't reach Wilma: {}", error_chain(&e)))?;
+    let response = request.send().await.map_err(|e| {
+        if routed.is_some() {
+            "Could not reach Wilma through the Home proxy. Check Advanced in Home settings.".to_owned()
+        } else {
+            format!("Couldn't reach Wilma: {}", error_chain(&e))
+        }
+    })?;
     let headers = response.headers();
     let text = |name| headers.get(name).and_then(|v: &reqwest::header::HeaderValue| v.to_str().ok()).map(str::to_owned);
     let location = text(LOCATION);
@@ -354,6 +362,7 @@ pub fn run() {
     builder
         .setup(|app| {
             use tauri::Manager;
+            proxy::init(app.path().app_config_dir()?);
             let dir = app.path().app_data_dir()?.join("local-ai");
             let assets = app.path().resolve("local-ai", tauri::path::BaseDirectory::Resource)?;
             #[cfg(debug_assertions)]
@@ -373,6 +382,11 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             wilma_send,
+            proxy::proxy_status,
+            proxy::proxy_choose,
+            proxy::proxy_apply,
+            proxy::proxy_remove,
+            proxy::proxy_check,
             jev_call,
             openai_call,
             openai_reach,
@@ -507,7 +521,7 @@ fn config_file() -> Option<std::path::PathBuf> {
     }
     let base = match std::env::var("XDG_CONFIG_HOME") {
         Ok(xdg) if !xdg.is_empty() => PathBuf::from(xdg),
-        _ => PathBuf::from(std::env::var("HOME").ok()?).join(".config"),
+        _ => PathBuf::from(std::env::var("HOME").or_else(|_| std::env::var("USERPROFILE")).ok()?).join(".config"),
     };
     Some(base.join("wilmai").join("config.json"))
 }

@@ -1,6 +1,6 @@
 [package]
 name = "wilmai-home"
-version = "0.4.0"
+version = "0.5.0"
 description = "WilmAI Home: your children's Wilma, sorted. Runs on this computer."
 authors = ["WilmAI"]
 license = "MIT"
@@ -33,6 +33,7 @@ getrandom = "0.2"
 libc = "0.2"
 tauri-plugin-updater = "2"
 semver = "1"
+rfd = { version = "0.15", default-features = false, features = ["xdg-portal", "tokio"] }
 
 [profile.release]
 codegen-units = 1

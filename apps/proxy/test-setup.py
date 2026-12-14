@@ -34,9 +34,9 @@ def services(command, **kwargs):
     return real_run(command, **kwargs)
 
 
-def issue(name):
+def issue(name, days=1):
     real_run(["openssl", "req", "-x509", "-nodes", "-newkey", "rsa:2048",
-              "-days", "1", "-subj", "/CN=" + name, "-addext", "subjectAltName=DNS:" + name,
+              "-days", str(days), "-subj", "/CN=" + name, "-addext", "subjectAltName=DNS:" + name,
               "-out", lineage / "fullchain.pem", "-keyout", lineage / "privkey.pem"],
              check=True, stderr=subprocess.DEVNULL)
 
@@ -78,13 +78,21 @@ with tempfile.TemporaryDirectory(prefix="wilmai-setup-") as tmp:
         answers = ["fixture.inschool.fi", domain, "", "yes", "muse instinct"]
         output, _ = launch([], answers)
         assert output.count("WILMAI_PROXY_TOKEN=") == 2
+        assert output.count("# WILMAI_TENANT_HOST=fixture.inschool.fi") == 2
         assert set(tool["registry"]()) == {"muse", "instinct"}
         assert not (data / "token").exists()
         before = (data / "tokens").read_bytes()
         first = (data / "fullchain.pem").read_bytes()
         hook = root / "le/renewal-hooks/deploy" / ("wilmai-" + domain)
         assert os.access(hook, os.X_OK) and "renew-hook" in hook.read_text()
-        issue(domain)
+        launch(["update"])
+        assert (data / "tokens").read_bytes() == before
+        try:
+            launch(["doctor"])
+            raise AssertionError("Expected certificate expiration warning")
+        except SystemExit as error:
+            assert "seven days" in str(error)
+        issue(domain, 30)
         os.environ["RENEWED_LINEAGE"] = str(lineage.parent / "other.example.org")
         tool["renew"]()
         assert (data / "fullchain.pem").read_bytes() == first
@@ -98,6 +106,7 @@ with tempfile.TemporaryDirectory(prefix="wilmai-setup-") as tmp:
         assert (data / "fullchain.pem").read_bytes() == first
         tool["health"]("127.0.0.1", None, port)
         tool["renew"]()
+        assert "Local checks passed" in launch(["doctor"])[0]
         second = (data / "fullchain.pem").read_bytes()
         assert second != first and second == (lineage / "fullchain.pem").read_bytes()
         with tempfile.TemporaryDirectory() as output_dir:
@@ -113,6 +122,7 @@ with tempfile.TemporaryDirectory(prefix="wilmai-setup-") as tmp:
             assert path.stat().st_mode & 0o777 == 0o600
             contents = path.read_text()
             assert contents.startswith("WILMAI_PROXY=https://relay.example.org\n")
+            assert "# WILMAI_TENANT_HOST=fixture.inschool.fi" in contents
             value = contents.split("WILMAI_PROXY_TOKEN=")[1].strip()
             assert value not in result + log
             assert hashlib.sha256(value.encode()).hexdigest() == tool["registry"]()["calendar"]
@@ -121,6 +131,14 @@ with tempfile.TemporaryDirectory(prefix="wilmai-setup-") as tmp:
             assert json.loads(result)["created"] == []
             assert path.read_text() == contents
             assert before == (data / "tokens").read_bytes()
+        with tempfile.TemporaryDirectory() as output_dir:
+            directory = Path(output_dir) / "agents"
+            result, log = launch(["setup", "--non-interactive", "--tenant", "directory",
+                "--domain", domain, "--email", "admin@example.org", "--agree-tos",
+                "--agent", "home", "--credentials-dir", str(directory)])
+            assert json.loads(result)["tenant"] == "directory"
+            assert "# WILMAI_TENANT_HOST=directory" in (directory / "home.env").read_text()
+            before = (data / "tokens").read_bytes()
         issue("wrong.example.org")
         try:
             tool["renew"]()

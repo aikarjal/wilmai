@@ -4,6 +4,64 @@
 
 Only use a relay for a blocked tenant where the school, network operator and agent provider permit it. The operator supplies the server and issues tokens. A shared hosted service is planned, subject to privacy, data processing and abuse prevention review. WilmAI supplies no shared endpoint or tokens.
 
+## Set up once
+
+These instructions cover relay 0.3.0, Home 0.5.0 Beta and CLI 2.8.0. CLI 2.7.0 uses the [process environment](#connect-an-agent). Check support with `wilma config proxy --help`.
+
+Choose an exact school hostname for a restricted relay, or `--tenant directory` for one gateway covering the [bundled school directory](src/schools.txt). The directory is an explicit list of exact HTTPS destinations on port 443. Every token on that relay gets the same destination policy. Existing installations keep the chosen school until the operator changes it. Verify the school and provider permit use.
+
+Give each installation a separate token. Use the same gateway with independent Home, CLI and agent credentials. No operating-system proxy changes are needed. Claude Desktop's packaged extension ignores saved CLI routes. Its own explicit proxy environment still works.
+
+### Desktop Home
+
+Create a dedicated file from the installed relay in a private directory. Use a new agent name. Keep the file off shared drives and transfer it privately.
+
+```sh
+(umask 077 && set -C && sudo ./proxyctl token create home > home.env)
+```
+
+In Home settings or sign-in settings expand **Advanced → Wilma connection**. Choose **Import proxy file…**, review the gateway, choose **All schools** or one school and save. For an exact-school export, Home limits the selection to that school. Select a school and use **Check connection**. No password is sent during the check. Home uses HTTPS CONNECT. Its keychain holds the token separately from login credentials. Once saved, remove the private transfer copies. Use **Remove proxy** to undo a selection. The server token remains active until revoked.
+
+Only desktop Home's Wilma requests use these settings. They do not change AI calls, downloads outside Wilma, the browser, CLI or agents. Home and the CLI may still reuse a Wilma session on the same computer. The proxy setting is independent.
+
+### CLI or agent
+
+Run once as the service user. Mount its own private agent file in a stable location, readable only by the service user or root. The CLI keeps a reference to the file, so **keep the file in place**. It rereads tokens on new commands and MCP data calls. A changed gateway needs a new import.
+
+```sh
+wilma config proxy import /run/secrets/agent.env
+wilma config proxy status
+wilma config proxy doctor --tenant school.inschool.fi
+wilma schedule today --json
+```
+
+A directory export sets the default for all schools. An exact-school export sets only that school's route. For older files without a school add `--tenant school.inschool.fi`. With a raw token file or a managed vault, choose one of these alternatives.
+
+```sh
+wilma config proxy set --url https://relay.example.org --token-file /run/secrets/wilma-token
+wilma config proxy set --url https://relay.example.org --token-env RELAY_TOKEN
+wilma config proxy set --url wss://relay.example.org --token-helper "$HOME/.local/bin/wilma-token" --upstream auto
+```
+
+- Add `--tenant school.inschool.fi` to override the default for one school. A failed route never retries directly or through another route. Remove the override with `wilma config proxy remove --tenant school.inschool.fi`. The default then applies. Remove the default with `wilma config proxy remove`. Check `status` for remaining routes. External credentials are left intact.
+- Ordinary `wilma mcp` and CLI commands share settings in the same installation. For separate agents or other MCP hosts on one machine use distinct service users or private `WILMAI_CONFIG_PATH` directories. Persist the config directory across restarts. Keep it trusted because it can name a credential helper.
+- A raw file contains just the token with an optional newline. For environment secrets supply the variable **name** and restart the service after changing its environment. A helper is an absolute executable path. It receives no arguments and prints one raw token or placeholder within ten seconds. On Unix use a private directory, owner service user or root, no group or other writes. The helper receives only HOME, PATH, USER, TMPDIR, SystemRoot and XDG_RUNTIME_DIR when available.
+- For Muse, the agent can create a small executable in persistent home using its connector API. Scope the raw token to the gateway host and `X-Wilma-Proxy-Token`. The helper prints only the current placeholder. Keep using ordinary commands. Only use `--upstream auto` when WSS requires the worker's approved HTTPS_PROXY or https_proxy.
+- Clear old `WILMAI_PROXY`, `WILMAI_PROXY_TOKEN` and `WILMAI_PROXY_UPSTREAM` variables before testing. They override saved routes as a group. Check `envOverride` in status.
+- Run `doctor` from the worker. It checks configuration, credential access and the actual tunnel with a cookie-free request to the school login page. It reports both TLS connections on success. A closed tunnel can obscure the exact reason for failure. The shorter `test` checks the same path. Neither proves school login. Verify with a private schedule read.
+
+### Managed worker with a vault
+
+If the worker already has a connector for a WebSocket gateway, run these commands once under the same account and configuration directory as the scheduled job. Replace the example gateway, helper path and school. The helper should request a fresh credential from the platform’s vault each time. Use the platform’s approved egress configuration. Omit `--upstream auto` if the worker connects directly to the gateway.
+
+```sh
+wilma config proxy set --url wss://relay.example.org --token-helper /opt/bin/wilma-vault-token --upstream auto
+wilma config proxy status --json
+wilma config proxy doctor --tenant school.inschool.fi --json
+```
+
+Check that `envOverride` is false and the doctor reports `reachable`. Then run `wilma schedule today --json` privately from the actual scheduled job. Future commands need no wrapper. If only one school requires the proxy, add `--tenant school.inschool.fi` to the initial `set` command. For a service that injects a raw token into its environment, replace the helper option and its path with `--token-env RELAY_TOKEN`.
+
 ## Connect an agent
 
 | Situation | Configuration | Minimum CLI/MCP and Node client |
@@ -27,7 +85,7 @@ Muse worked with the following configuration in a live schedule test. For Instin
 3. If the agent requires an outbound HTTP or HTTPS proxy, explicitly pass its URL as `WILMAI_PROXY_UPSTREAM` in the same process. For example, copy the runtime's approved `HTTPS_PROXY` value privately. Leave this unset for direct access to the gateway. Node clients can use `createProxyTransport(wssOrigin, token, upstream)`.
 4. Restart the CLI or MCP process. A fresh Wilma login can sign the user out on other devices. Run `wilma schedule today --json` or the read-only MCP tool `wilma_schedule`. Keep the output private. A vault that can only insert Wilma login credentials by inspecting HTTP requests cannot insert them inside the encrypted school connection.
 
-The client requests `/v1/tunnel/<school-host>:443` over WSS, verifies the gateway certificate and then verifies the school's certificate inside the binary stream. The relay permits only its configured school. It sees connection metadata and the proxy token during authentication. The client never retries over a different transport. The WSS route is independent of the optional diagnostics.
+The client requests `/v1/tunnel/<school-host>:443` over WSS, verifies the gateway certificate and then verifies the school's certificate inside the binary stream. The relay permits only its configured school or the bundled directory, according to the operator’s selection. It sees connection metadata and the proxy token during authentication. The client never retries over a different transport. The WSS route is independent of the optional diagnostics.
 
 ## Set up a private relay
 
@@ -40,7 +98,7 @@ sudo ./proxyctl
 Start with a dedicated Ubuntu 24.04 or 26.04 server running systemd and Python 3.10 or later. The installer offers to install missing Ubuntu packages for Docker, Compose, Buildx, OpenSSL and Certbot, and to start Docker and enable certificate renewal. It checks the resulting commands and services before starting the relay. You can also prepare these dependencies yourself. Use a rootful local Docker daemon.
 
 1. Keep SSH restricted to your administration network. Prefer limiting TCP 443 to known clients when possible. For changing client addresses see [public HTTPS](#public-https-for-private-agents). Allow TCP 80 for [Let's Encrypt HTTP validation](https://letsencrypt.org/docs/challenge-types/#http-01-challenge). Certbot needs that port free during issuance and renewal. The wizard leaves firewall and DNS settings alone.
-2. Enter one tenant such as `school.inschool.fi`, your proxy hostname and the local IPv4 to bind. The default `127.0.0.1` is local only. Remote agents need a reachable, access-controlled interface.
+2. Enter one tenant such as `school.inschool.fi` or `directory` for all listed schools, your proxy hostname and the local IPv4 to bind. The default `127.0.0.1` is local only. Remote agents need a reachable, access-controlled interface.
 3. Review the settings. Certbot handles certificate issuance and prompts for any required account setup. The wizard starts Docker Compose and checks TLS, authentication and rejection of an unapproved host without contacting Wilma.
 4. Type agent names such as `muse instinct`. Use the [agent configuration](#connect-an-agent) for the chosen transport. Tokens are displayed once. If you skip this step the new relay denies all clients until you create a token.
 
@@ -62,7 +120,7 @@ The bind address defaults to loopback. For a reachable private interface, specif
 
 - Omit `--install-deps` to fail on missing dependencies without changing system packages or services. To use an existing certificate, replace `--email` and `--agree-tos` with `--fullchain /path/fullchain.pem --key /path/privkey.pem`. Keep `--domain` for the agent endpoint. This mode skips Certbot.
 - Standard output contains a JSON summary on success. Diagnostics go to standard error. Treat a nonzero exit as a failure. No interactive input is needed.
-- Each new agent gets a separate file such as `/root/wilmai-agents/muse.env` with mode 0600. The destination must be an absolute private directory outside the installation. Import each file into the appropriate secret manager and remove the plaintext copy after import. Keep these files out of build artifacts, chat and logs.
+- Each new agent gets a separate file such as `/root/wilmai-agents/muse.env` with mode 0600. The destination must be an absolute private directory outside the installation. After copying to the appropriate secret manager or private mount, remove temporary plaintext copies. Keep files referenced by the CLI in place. Keep these files out of build artifacts, chat and logs.
 - Rerunning preserves existing tokens and skips those agents, even if you have removed their output files. It refuses to overwrite a file for a new agent. Remove revoked names from your setup script to avoid creating fresh credentials for them. Omitting a name does not revoke it. Updates can restart the container.
 
 Example result on a fresh install
@@ -115,11 +173,13 @@ If you manage certificates yourself, use the existing four-argument setup comman
 sudo ./setup.sh school.inschool.fi 127.0.0.1 /path/to/fullchain.pem /path/to/privkey.pem
 ```
 
+Run `sudo ./proxyctl doctor` for local TLS, token presence, certificate expiry and renewal checks. After installing reviewed source files in place, `sudo ./proxyctl update` builds locally, starts Compose with the existing configuration and checks TLS and authentication. It does not fetch project updates or expand the destination policy. Recreating the container interrupts tunnels. See the [rollout and rollback plan](ROLLOUT.md).
+
 For an older relay, preserve the existing `.env` and `secrets/` directory, update the code and Compose file, and rerun setup in place. Custom deployments with prebuilt images must update their image too. Setup imports the existing shared token as `legacy` and removes the old plaintext file after verifying named-token support. The old token keeps working. Create a token for each client, switch them over, then run `sudo ./proxyctl token revoke legacy`. Never commit the secrets directory or copy it to a client.
 
 ## Boundaries
 
-- One exact lowercase school hostname under `inschool.fi`, port 443, public IPv4 upstream. Other tenants, custom domains and cross-host login flows need a different deployment.
+- Exact school or bundled directory under `inschool.fi`, port 443, public IPv4 upstream. Custom domains and unlisted destinations are refused.
 - The client verifies both TLS connections independently. The relay authenticates CONNECT or the WebSocket handshake and forwards encrypted bytes. It has no Wilma decryption key and writes no traffic logs. The operator can still observe the client IP, proxy token, destination, timing and volume. A host administrator can enable recording and providers may retain metadata.
 - Limit credentials to trusted clients. Anyone with an active token can open a tunnel to the configured endpoint. Multiple sites may share that IP and the relay cannot enforce the site inside encrypted traffic. A public service would require separate access controls, abuse handling, and privacy and data processing review.
 - For `PROXY_CONFIG`, check the endpoint and any empty variables. For `PROXY_CONNECTION`, check reachability, both certificate chains, token and exact tenant. Keep certificate verification enabled.

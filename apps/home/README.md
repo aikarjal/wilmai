@@ -726,3 +726,9 @@ each the first time you actually need it.
 See [docs/local-releases.md](docs/local-releases.md). Still to come: Apple's
 Developer ID (signing and notarization, so macOS doesn't stop the first start)
 and a Windows signing service. Replies follow jmccrosky/wilma-mcp (MIT).
+
+## Optional Wilma proxy (0.5.0 Beta)
+
+Keep the default direct connection when it works. If a school permits a private relay and the current network is blocked, open **Settings → Advanced → Wilma connection**. This section is also in sign-in settings. [Import a dedicated Home file](../proxy/README.md#desktop-home), check its gateway and choose all schools or a school-specific override. A failed configured connection stays failed. Removing an override restores the default. Removing every route restores normal networking.
+
+Home keeps its credentials in its own OS keychain entry. It never imports CLI settings or runs an agent helper. A Home reset clears its proxy settings. Removing a local route does not revoke the token on the server. Sessions can still be reused across apps for the same Wilma login.

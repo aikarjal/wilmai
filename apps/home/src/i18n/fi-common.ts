@@ -1,5 +1,24 @@
 /* Finnish for common. Keys are the English text exactly as in t(). */
 export const FI_COMMON: Record<string, string> = {
+  // Wilma connection
+  "Advanced": "Lisäasetukset",
+  "Wilma connection": "Wilma-yhteys",
+  "All schools": "Kaikki koulut",
+  "Home connects directly by default. Only import a file from a trusted relay if your school allows it. This affects Home alone.": "Home muodostaa oletuksena suoran yhteyden. Tuo tiedosto vain luotetulta välityspalvelimelta, jos koulusi sallii sen. Asetus koskee vain Homea.",
+  "Choose a valid .env file exported for Home by the relay.": "Valitse välityspalvelimella Homea varten luotu .env-tiedosto.",
+  "Could not reach this school. Check the gateway, token and allowed schools.": "Yhteys kouluun ei onnistunut. Tarkista välityspalvelin, tunniste ja sallitut koulut.",
+  "This school uses a direct connection.": "Tähän kouluun käytetään suoraa yhteyttä.",
+  "Remove an unused school override before adding another.": "Poista ensin tarpeeton koulukohtainen asetus.",
+  "Could not access Home’s proxy settings. Check your keychain and try again.": "Homen välityspalvelinasetuksia ei voitu käyttää. Tarkista avainnippu ja yritä uudelleen.",
+  "Saved in Home’s keychain. You can remove the imported file.": "Tallennettu Homen avainnippuun. Voit poistaa tuodun tiedoston.",
+  "Removed from Home. Other saved routes still apply.": "Poistettu Homesta. Muut tallennetut yhteysasetukset ovat yhä voimassa.",
+  "Reached {host} through the proxy without signing in.": "Yhteys osoitteeseen {host} onnistui välityspalvelimen kautta kirjautumatta.",
+  "Remove proxy": "Poista välityspalvelin",
+  "Use this gateway for": "Käytä välityspalvelinta",
+  "Saving will replace the gateway for this selection.": "Tallentaminen korvaa valinnan aiemman välityspalvelimen.",
+  "Import proxy file…": "Tuo välityspalvelimen tiedosto…",
+  "Choose a school to test": "Valitse testattava koulu",
+  "Check connection": "Testaa yhteyttä",
   // Updates
   "Check for app updates…": "Tarkista päivitykset…",
   "Couldn't check for updates. Try again when you're online.": "Päivityksiä ei voitu tarkistaa. Yritä uudelleen, kun verkkoyhteys toimii.",

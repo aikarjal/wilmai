@@ -1,4 +1,4 @@
-// Private, single-tenant CONNECT and WebSocket relay. Only the outer TLS terminates here.
+// Private, allowlisted CONNECT and WebSocket relay. Only the outer TLS terminates here.
 // Never log a request, a peer address, an authorization header or a tunnel error.
 mod websocket;
 use websocket::Route;
@@ -27,14 +27,14 @@ use tokio_rustls::{
 };
 
 struct Policy {
-    authority: String,
+    authorities: std::collections::HashSet<String>,
     diagnostics: bool,
     #[cfg(test)]
     fixture: Option<u16>,
 }
 
 impl Policy {
-    fn new(host: &str) -> Option<Self> {
+    fn authority(host: &str) -> Option<String> {
         let label = host.strip_suffix(".inschool.fi")?;
         if label.is_empty()
             || label.len() > 63
@@ -46,15 +46,27 @@ impl Policy {
         {
             return None;
         }
+        Some(format!("{host}:443"))
+    }
+
+    fn new(host: &str) -> Option<Self> {
+        let authorities = if host == "directory" {
+            include_str!("schools.txt")
+                .lines()
+                .map(Self::authority)
+                .collect::<Option<_>>()?
+        } else {
+            std::collections::HashSet::from([Self::authority(host)?])
+        };
         Some(Self {
             diagnostics: env::var("WILMAI_DIAGNOSTICS").as_deref() == Ok("1"),
-            authority: format!("{host}:443"),
+            authorities,
             #[cfg(test)]
             fixture: None,
         })
     }
 
-    fn check(&self, bytes: &[u8], registry: &str) -> Result<([u8; 32], Route), u16> {
+    fn check(&self, bytes: &[u8], registry: &str) -> Result<([u8; 32], Route, String), u16> {
         let mut headers = [httparse::EMPTY_HEADER; 32];
         let mut req = httparse::Request::new(&mut headers);
         if !matches!(req.parse(bytes), Ok(httparse::Status::Complete(n)) if n == bytes.len())
@@ -134,10 +146,15 @@ impl Policy {
         } else {
             req.path
         };
-        if !probe && target != Some(self.authority.as_str()) {
-            return Err(403);
-        }
-        Ok((hash.as_ref().try_into().unwrap(), route))
+        let authority = if probe {
+            String::new()
+        } else {
+            self.authorities
+                .get(target.ok_or(403u16)?)
+                .ok_or(403u16)?
+                .clone()
+        };
+        Ok((hash.as_ref().try_into().unwrap(), route, authority))
     }
 }
 
@@ -155,12 +172,12 @@ fn public(ip: Ipv4Addr) -> bool {
         || (a == 192 && ((b == 0 && c == 0) || (b == 88 && c == 99))))
 }
 
-async fn connect(policy: &Policy) -> io::Result<TcpStream> {
+async fn connect(_policy: &Policy, authority: &str) -> io::Result<TcpStream> {
     #[cfg(test)]
-    if let Some(port) = policy.fixture {
+    if let Some(port) = _policy.fixture {
         return TcpStream::connect((Ipv4Addr::LOCALHOST, port)).await;
     }
-    let address = lookup_host(&policy.authority)
+    let address = lookup_host(authority)
         .await?
         .find(|addr| matches!(addr.ip(), std::net::IpAddr::V4(ip) if public(ip)))
         .ok_or(io::ErrorKind::AddrNotAvailable)?;
@@ -170,7 +187,7 @@ async fn connect(policy: &Policy) -> io::Result<TcpStream> {
 async fn authenticate(
     client: &mut tokio_rustls::server::TlsStream<TcpStream>,
     policy: &Policy,
-) -> io::Result<Result<([u8; 32], Route), u16>> {
+) -> io::Result<Result<([u8; 32], Route, String), u16>> {
     let mut buf = [0; 8192];
     let mut size = 0;
     while !buf[..size].ends_with(b"\r\n\r\n") {
@@ -211,7 +228,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 fn config() -> Result<(Policy, TlsAcceptor), Box<dyn std::error::Error>> {
     fs::read_to_string("secrets/tokens")?;
     let policy = Policy::new(&env::var("WILMAI_TENANT_HOST")?)
-        .ok_or("Expected one school.inschool.fi hostname")?;
+        .ok_or("Expected a school.inschool.fi hostname or directory")?;
     let certs =
         CertificateDer::pem_file_iter("secrets/fullchain.pem")?.collect::<Result<Vec<_>, _>>()?;
     let key = PrivateKeyDer::from_pem_file("secrets/privkey.pem")?;
@@ -257,7 +274,7 @@ async fn serve(listener: TcpListener, policy: Policy, tls: TlsAcceptor) -> io::R
             let Ok(Ok((mut client, result))) = timeout(Duration::from_secs(5), auth).await else {
                 return;
             };
-            let (digest, route) = match result {
+            let (digest, route, authority) = match result {
                 Ok(hash) => hash,
                 Err(code) => {
                     if matches!(code, 401 | 407) {
@@ -287,7 +304,8 @@ async fn serve(listener: TcpListener, policy: Policy, tls: TlsAcceptor) -> io::R
                 }
                 _ => {}
             }
-            let Ok(Ok(mut upstream)) = timeout(Duration::from_secs(10), connect(&policy)).await
+            let Ok(Ok(mut upstream)) =
+                timeout(Duration::from_secs(10), connect(&policy, &authority)).await
             else {
                 let _ = timeout(Duration::from_secs(1), refuse(&mut client, 502)).await;
                 return;
@@ -358,6 +376,39 @@ mod tests {
                 policy.check(request.replace(from, to).as_bytes(), registry),
                 Err(status)
             );
+        }
+    }
+
+    #[test]
+    fn directory_matches_only_exact_listed_schools() {
+        let policy = Policy::new("directory").unwrap();
+        assert!(policy.authorities.len() > 400);
+        let token = "a".repeat(64);
+        let registry = format!(
+            "fixture {}",
+            digest(&SHA256, token.as_bytes())
+                .as_ref()
+                .iter()
+                .map(|b| format!("{b:02x}"))
+                .collect::<String>()
+        );
+        let check = |host: &str| {
+            policy.check(
+                format!("CONNECT {host} HTTP/1.1\r\nProxy-Authorization: Bearer {token}\r\n\r\n")
+                    .as_bytes(),
+                &registry,
+            )
+        };
+        for host in ["helsinki.inschool.fi:443", "ahlman.inschool.fi:443"] {
+            assert_eq!(check(host).unwrap().2, host);
+        }
+        for host in [
+            "unlisted-school.inschool.fi:443",
+            "helsinki.inschool.fi:80",
+            "helsinki.inschool.fi.evil:443",
+            "127.0.0.1:443",
+        ] {
+            assert_eq!(check(host), Err(403));
         }
     }
 

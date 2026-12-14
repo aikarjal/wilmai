@@ -328,3 +328,8 @@ function logExchange(wire: WireRequest, answer: WireResponse) {
   const fields = [...new URLSearchParams(wire.body ?? "")].map(([k, v]) => [k, /formkey|secret|password|token|payload|sessionid/i.test(k) ? "(hidden)" : v]);
   console.info(`[wilma] POST ${path(wire.url)} ${answer.status}${to}`, JSON.stringify(fields), wire.headers ? JSON.stringify(wire.headers) : "");
 }
+
+/** Reset only Home’s own relay credentials. */
+export async function resetHomeProxy() {
+  if (isDesktopApp) await invoke("proxy_remove", { scope: null });
+}

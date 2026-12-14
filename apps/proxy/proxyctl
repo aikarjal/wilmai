@@ -109,6 +109,9 @@ def token(action, name=None):
         print(f"WILMAI_PROXY=https://{domain}")
     else:
         print("Set WILMAI_PROXY to the HTTPS origin matching your certificate.", file=sys.stderr)
+    tenant = config().get("WILMAI_TENANT_HOST")
+    if tenant:
+        print(f"# WILMAI_TENANT_HOST={tenant}")
     print(f"WILMAI_PROXY_TOKEN={value}")
 
 
@@ -205,7 +208,7 @@ def setup_options(parser):
     parser.add_argument("settings", nargs="*", help="Legacy form: TENANT IP FULLCHAIN KEY")
     parser.add_argument("--non-interactive", action="store_true", help="Never prompt. Write a JSON summary to stdout.")
     parser.add_argument("--install-deps", action="store_true", help="Install missing Ubuntu packages and enable services")
-    parser.add_argument("--tenant", help="Exactly one school.inschool.fi hostname")
+    parser.add_argument("--tenant", help="One school.inschool.fi hostname or directory for all listed schools")
     parser.add_argument("--bind", help="Local IPv4, defaults to 127.0.0.1 on a new install")
     parser.add_argument("--domain", help="Proxy DNS name for HTTPS")
     parser.add_argument("--email", help="Contact for a Certbot account")
@@ -243,6 +246,7 @@ def create_files(names, directory, domain, records):
                 os.fchmod(fp.fileno(), 0o600)
                 if domain:
                     fp.write(f"WILMAI_PROXY=https://{domain}\n")
+                fp.write(f"# WILMAI_TENANT_HOST={config()['WILMAI_TENANT_HOST']}\n")
                 fp.write(f"WILMAI_PROXY_TOKEN={value}\n")
                 fp.flush()
                 os.fsync(fp.fileno())
@@ -274,12 +278,13 @@ def setup(args):
     managed = not cert
     tenant, domain, bind = args.tenant, args.domain or "", args.bind
     if guided:
-        tenant = tenant or prompt("School hostname", cfg.get("WILMAI_TENANT_HOST"))
+        tenant = tenant or prompt("School hostname or directory for all listed schools", cfg.get("WILMAI_TENANT_HOST"))
         if managed:
             domain = domain or prompt("Proxy DNS name for automatic HTTPS", cfg.get("WILMAI_PROXY_HOST"))
         bind = bind or prompt("Local IPv4 for trusted clients", cfg.get("WILMAI_BIND_IP", "127.0.0.1"))
     bind = bind or "127.0.0.1"
-    require(tenant and re.fullmatch(LABEL + r"\.inschool\.fi", tenant), "Supply --tenant school.inschool.fi.")
+    require(tenant == "directory" or (tenant and re.fullmatch(LABEL + r"\.inschool\.fi", tenant)),
+            "Supply --tenant school.inschool.fi or --tenant directory.")
     require(len(set(args.agent)) == len(args.agent) and all(re.fullmatch(NAME, n) for n in args.agent),
             "Use unique short agent names.")
     require(not auto or not args.agent or args.credentials_dir,
@@ -305,7 +310,8 @@ def setup(args):
     addr = ipaddress.IPv4Address(bind)
     require(not (addr.is_unspecified or addr.is_multicast or addr.is_reserved), "Choose one local IPv4.")
     check_network(bind, domain if managed else "", cfg.get("WILMAI_BIND_IP") == bind)
-    print(f"Only {tenant} will be allowed. The relay will listen on {bind}:443.")
+    allowed = "all schools in the bundled Wilma directory" if tenant == "directory" else tenant
+    print(f"All active tokens will allow {allowed}. The relay will listen on {bind}:443.")
     if addr.is_loopback:
         print("Loopback only. Agents on other machines cannot reach this address directly.")
     if managed:
@@ -420,6 +426,8 @@ def main():
     commands = parser.add_subparsers(dest="command")
     setup_options(commands.add_parser("setup", help="Install or update the relay", allow_abbrev=False))
     commands.add_parser("status", help="Check TLS, authentication and active names")
+    commands.add_parser("doctor", help="Check relay health, credentials and certificate renewal")
+    commands.add_parser("update", help="Rebuild from the installed source and check the relay")
     commands.add_parser("renew-hook", help="Certbot deploy hook")
     actions = commands.add_parser("token", help="Manage agent credentials").add_subparsers(dest="action", required=True)
     for action in ("create", "rotate", "revoke"):
@@ -439,8 +447,18 @@ def main():
                 print(json.dumps(result))
             else:
                 setup(args)
-        elif args.command == "status":
+        elif args.command in ("status", "doctor", "update"):
             cfg = config()
+            require(cfg.get("WILMAI_TENANT_HOST") and cfg.get("WILMAI_BIND_IP") and REGISTRY.exists(),
+                    "Run setup first.")
+            if args.command == "update":
+                require_root()
+                check_install_path()
+                registry()
+                # Build before replacing the running container. Never fetch or execute a remote script.
+                subprocess.run(COMPOSE + ["build", "proxy"], check=True)
+                subprocess.run(COMPOSE + ["up", "-d", "--no-build", "proxy"], check=True)
+            active = True
             print("School", cfg["WILMAI_TENANT_HOST"])
             print("Listening on", cfg["WILMAI_BIND_IP"] + ":443")
             domain = cfg.get("WILMAI_PROXY_HOST")
@@ -455,7 +473,16 @@ def main():
                 print("Operator-managed certificate. Rerun setup with renewed PEMs before expiry.")
             print("Active tokens")
             token("list")
-            health(cfg["WILMAI_BIND_IP"], cfg.get("WILMAI_PROXY_HOST"))
+            health(cfg["WILMAI_BIND_IP"], domain)
+            if args.command == "doctor":
+                require(active, "Restore the Certbot timer and executable deploy hook.")
+                require(registry(), "No active agents. Create a token with proxyctl token create NAME.")
+                require(subprocess.run(["openssl", "x509", "-in", str(CERT), "-checkend", "604800", "-noout"],
+                                       stdout=subprocess.DEVNULL).returncode == 0,
+                        "Check the installed certificate. It may expire within seven days.")
+                if cfg["WILMAI_BIND_IP"].startswith("127."):
+                    print("Loopback only. Remote agents need a reachable interface.")
+                print("Local checks passed. Run wilma config proxy doctor from the agent.")
         else:
             token(args.action, getattr(args, "name", None))
 

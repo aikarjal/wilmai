@@ -1814,3 +1814,11 @@ button.gt-term[aria-pressed="true"], button.gt-now[aria-pressed="true"] { color:
 @media (max-width: 760px) {
   .look-row { grid-template-columns: 1fr; }
 }
+
+.connection-settings summary { cursor: pointer; font-weight: 700; }
+.connection-settings h3 { margin: 16px 0 6px; }
+.connection-settings fieldset { display: grid; gap: 12px; min-width: 0; border: 0; padding: 0; margin: 14px 0 0; overflow-wrap: anywhere; }
+.connection-settings fieldset > button { justify-self: start; }
+.connection-settings select { min-width: 0; max-width: 100%; }
+.connection-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: space-between; }
+.connection-row select { flex: 1 1 190px; }

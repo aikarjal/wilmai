@@ -18,7 +18,7 @@ import {
   type ScheduleLesson,
 } from "@wilma-client/src/core";
 import * as write from "@wilma-client/src/write";
-import { clearReports, sessionKeyV1, sharedSessionFor, wilmaTransport, type SharedLogin } from "../wilma/transport";
+import { resetHomeProxy, clearReports, sessionKeyV1, sharedSessionFor, wilmaTransport, type SharedLogin } from "../wilma/transport";
 import { recordSession, sessionCookieOf } from "./history";
 import { addDays, clock, dateOf, daysBetween, mondayOf, today } from "./dates";
 import { emptySnapshot, intelligenceOn, type AccountInfo, type Contacts, type Login, type Snapshot, type Viewer } from "./model";
@@ -960,6 +960,7 @@ export async function resetApp() {
     await saveLinkedSession(null, null);
     await flushPersisted();
     await endingSession;
+    await resetHomeProxy();
     await forgetEverything();
     await clearReports();
   } finally {

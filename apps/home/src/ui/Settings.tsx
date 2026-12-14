@@ -1,3 +1,4 @@
+import { ProxySettings } from "./ProxySettings";
 import { ChildLooks } from "./ChildLooks";
 import { updateSettings, useApp } from "../data/store";
 import { UpdatesCard } from "./Update";
@@ -126,6 +127,7 @@ export function Settings() {
 
       {!demo ? <SessionHistory /> : null}
 
+      {!demo ? <ProxySettings /> : null}
       <UpdatesCard />
 
       <p className="build-stamp">WilmAI Home {APP_VERSION} Beta · {__APP_BUILD__}</p>

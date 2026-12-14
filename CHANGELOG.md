@@ -1,5 +1,18 @@
 # Changelog
 
+## 2.8.0 (unreleased)
+
+_Releases: wilma-cli, MCP server, Claude Desktop extension, plugin and wilma skill 2.8.0, wilma-client 1.12.1, self-hosted relay 0.3.0 and WilmAI Home 0.5.0 Beta._
+
+**In short:** You can save a private proxy once in Home or an agent and keep using Wilma as usual when travelling.
+
+### Added
+
+- Direct access stays the default. Where a school permits a relay, [set up your own](https://github.com/aikarjal/wilmai/tree/main/apps/proxy#set-up-once). There is no shared hosted service.
+- CLI and local MCP users can run `wilma config proxy import FILE` or `wilma config proxy set` once as the user running the service. Use a protected token file, an environment variable or a vault helper. Check the actual worker with `wilma config proxy doctor --tenant HOST`. Existing environment settings still work.
+- Home has its own **Advanced → Wilma connection** settings and keychain entry. Set one gateway for all schools or override individual schools. Claude Desktop's packaged extension ignores saved CLI routes.
+- Relay operators can opt into a directory of allowed school hosts. Existing single-school deployments keep their scope. The Node client gives more specific troubleshooting advice without printing credentials.
+
 ## 2.7.0 (2026-12-14)
 
 _This release includes wilma-cli, MCP server, Claude Desktop extension, plugin and wilma skill 2.7.0, wilma-client 1.12.0, wilma-triage 2.0.2 and self-hosted relay source 0.2.0._
