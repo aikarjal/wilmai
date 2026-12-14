@@ -46,7 +46,7 @@ def issue(name, days=1):
 
 with tempfile.TemporaryDirectory(prefix="wilmai-setup-") as tmp:
     root = Path(tmp)
-    for name in ("proxyctl", "prerequisites.py"):
+    for name in ("proxyctl", "prerequisites.py", "updates.py"):
         shutil.copy(source / name, root)
     if not bundle:
         for name in ("Dockerfile", ".dockerignore", "Cargo.toml", "Cargo.lock"):
@@ -82,7 +82,7 @@ with tempfile.TemporaryDirectory(prefix="wilmai-setup-") as tmp:
         return out.getvalue(), err.getvalue()
 
     try:
-        answers = ["fixture.inschool.fi", domain, "", "yes", "muse instinct"]
+        answers = ["fixture.inschool.fi", domain, "", "yes", "muse instinct", "no"]
         output, _ = launch([], answers)
         assert output.count("WILMAI_PROXY_TOKEN=") == 2
         assert output.count("# WILMAI_TENANT_HOST=fixture.inschool.fi") == 2
@@ -92,7 +92,8 @@ with tempfile.TemporaryDirectory(prefix="wilmai-setup-") as tmp:
         first = (data / "fullchain.pem").read_bytes()
         hook = root / "le/renewal-hooks/deploy" / ("wilmai-" + domain)
         assert os.access(hook, os.X_OK) and "renew-hook" in hook.read_text()
-        launch(["update"])
+        if not bundle:
+            launch(["update"])
         assert (data / "tokens").read_bytes() == before
         try:
             launch(["doctor"])

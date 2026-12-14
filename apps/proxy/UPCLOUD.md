@@ -90,8 +90,52 @@ With permission, confirm an existing session works using `wilma schedule today -
 
 ## Upgrades and removal
 
-Run `sudo wilma-proxy doctor` to check the installed digest, credentials and certificate. Keep the OS patched. To retire a worker, run `sudo wilma-proxy token revoke worker` and remove its name from automation.
+### Install the updater once
 
-`sudo wilma-proxy update` reapplies the installed image. To change versions, verify the new release archive against its published checksum, back up the installation privately and unpack into a separate directory. Replace only `proxyctl`, `setup.sh`, `prerequisites.py` and `compose.yaml` in the original directory as root. Preserve `.env` and `secrets/`. Run `sudo wilma-proxy update` and repeat both checks. If needed, restore the previous four files and run update again.
+Automatic updates are **off by default**. The original 0.3.1 archive linked above predates these commands. Check `sudo wilma-proxy --help` for `updates`. If it is missing, use a reviewed copy of this repository containing [updates.py](updates.py). From the repository root, install the management files on the server as follows. Keep a private backup of the existing management files. This leaves Compose, the running image, TLS files, agent tokens and the renewal hook in place.
+
+```sh
+cd apps/proxy
+sudo install -o root -g root -m 600 prerequisites.py updates.py /opt/wilmai-proxy/
+sudo install -o root -g root -m 700 proxyctl /opt/wilmai-proxy/proxyctl
+sudo /opt/wilmai-proxy/proxyctl update --check
+```
+
+These instructions assume a release installation in `/opt/wilmai-proxy`. Use `sudo ./proxyctl` from the installation directory if you have no `wilma-proxy` shortcut. A source build retains the local rebuild command and cannot use the automatic updater.
+
+### Choose an update policy
+
+Use a dedicated Linux host running systemd, rootful Docker Compose, Python 3.10+, `nsenter`, `ss`, time zone data and a configured TLS hostname. Keep the installation under root control. The first verification downloads Cosign 3.1.6 for Linux AMD64 or ARM64 and checks its pinned SHA-256. The updater needs outbound HTTPS for GitHub, GHCR and Sigstore. No inbound management port or GitHub SSH key is needed.
+
+```sh
+sudo wilma-proxy update --check
+sudo wilma-proxy updates test
+sudo wilma-proxy updates enable --interval 6 --window 03-05 --timezone Europe/Helsinki
+sudo wilma-proxy updates status
+```
+
+The test verifies the current image signature and starts a temporary loopback relay. It uses a disposable credential. The example checks roughly every six hours with up to 15 minutes of jitter and deploys only between 03:00 and 05:00 Helsinki time. The default is one daily check with a 03:00–05:00 UTC window. Intervals can be 6, 12 or 24 hours. Choose a same-day window and an IANA time zone.
+
+With an updater-equipped installer, guided setup offers automatic updates. For unattended setup, add `--auto-update` to the setup command to enable the defaults. To set a different schedule, run `updates enable` as above after setup. Leave this option out unless the operator has approved unattended updates.
+
+- Only stable **patch** releases in the installed major and minor series are eligible. The updater checks published GitHub releases with installer assets and verifies the exact digest against the release workflow and tag using [Cosign](https://docs.sigstore.dev/cosign/verifying/verify/). It never follows `latest` or runs downloaded installer scripts.
+- Staging checks TLS, unauthenticated CONNECT rejection, authenticated destination rejection and a WebSocket ping/pong. The live checks use a temporary token and repeat the WebSocket check only where diagnostics are enabled. These tests do not connect to a school or verify school login.
+- The updater defers a busy relay until a later eligible check. Replacing the container briefly interrupts availability. A failed check after switching restores the previous pin immediately. If the updater dies, systemd checks every 15 seconds and restores an unfinished switch after three minutes, or on restart after a reboot. Recovery needs working Docker, local images and disk space.
+- A failed candidate or manually rolled-back image is skipped on subsequent automatic checks. Inspect `updates status` for recent history and the timer name. Check the corresponding systemd service journal for errors. Keep the two previous images available locally and avoid pruning rollback images.
+- The updater only changes the image pin. Apply changes to the root-level management files, OS and Docker separately after review. Keep `.updates/` private and preserve it across upgrades.
+
+### Manual deployment and rollback
+
+| Action | Command |
+| --- | --- |
+| Stage and install the newest compatible patch now | `sudo wilma-proxy update` |
+| Restore the previous locally retained image | `sudo wilma-proxy rollback` |
+| Stop automatic checks while keeping crash recovery | `sudo wilma-proxy updates disable` |
+
+To retry a failed image or approve a new minor or major series, review its release notes first and use `sudo wilma-proxy update --version X.Y.Z` with the exact newer version. Manual updates ignore the schedule. Rollback history begins with the first managed switch. After any change, run `sudo wilma-proxy doctor` and check a client where permitted.
+
+### Retire a server
+
+To retire a worker, run `sudo wilma-proxy token revoke worker` and remove its name from automation. Disable automatic checks and resolve any pending rollback before removing a server.
 
 Before retiring the server, remove saved client routes, revoke tokens, remove the [renewal hook](README.md#set-up-a-private-relay), and stop the service with `sudo docker compose --project-directory /opt/wilmai-proxy down`. Remove obsolete DNS records and release any paid resources you no longer need.

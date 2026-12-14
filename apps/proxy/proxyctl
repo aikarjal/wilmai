@@ -203,7 +203,7 @@ def pinned_image():
 
 
 def check_install_path():
-    for path in (ROOT / "proxyctl", ROOT / "prerequisites.py", ROOT / "compose.yaml", ROOT, *ROOT.parents):
+    for path in (ROOT / "proxyctl", ROOT / "prerequisites.py", ROOT / "updates.py", ROOT / "compose.yaml", ROOT, *ROOT.parents):
         st = path.stat()
         require(st.st_uid == 0 and not st.st_mode & 0o022,
                 f"Automatic renewal needs a root-controlled installation. Check {path}.")
@@ -218,6 +218,7 @@ def prepare_data():
 def setup_options(parser):
     parser.add_argument("settings", nargs="*", help="Legacy form: TENANT IP FULLCHAIN KEY")
     parser.add_argument("--non-interactive", action="store_true", help="Never prompt. Write a JSON summary to stdout.")
+    parser.add_argument("--auto-update", action="store_true", help="Enable signed patch updates after setup")
     parser.add_argument("--install-deps", action="store_true", help="Install missing Ubuntu packages and enable services")
     parser.add_argument("--tenant", help="One school.inschool.fi hostname or directory for all listed schools")
     parser.add_argument("--bind", help="Local IPv4, defaults to 127.0.0.1 on a new install")
@@ -442,7 +443,16 @@ def main():
     setup_options(commands.add_parser("setup", help="Install or update the relay", allow_abbrev=False))
     commands.add_parser("status", help="Check TLS, authentication and active names")
     commands.add_parser("doctor", help="Check relay health, credentials and certificate renewal")
-    commands.add_parser("update", help="Apply the installed release or rebuild local source and check the relay")
+    update = commands.add_parser("update", help="Deploy a signed patch or rebuild local source", allow_abbrev=False)
+    update.add_argument("--check", action="store_true", help="List available releases without installing")
+    update.add_argument("--version", help="Explicitly approve a newer stable X.Y.Z including a new release line")
+    commands.add_parser("rollback", help="Restore the previous local image")
+    updates = commands.add_parser("updates", help="Manage automatic updates")
+    updates.add_argument("operation", choices=("enable", "disable", "status", "test", "tick", "recover"))
+    updates.add_argument("--interval", type=int, choices=(6, 12, 24), default=24, help="Hours between checks")
+    updates.add_argument("--window", default="03-05", help="Local deployment hours HH-HH")
+    updates.add_argument("--timezone", default="Etc/UTC", help="IANA time zone")
+    updates.set_defaults(check=False, version=None)
     commands.add_parser("renew-hook", help="Certbot deploy hook")
     actions = commands.add_parser("token", help="Manage agent credentials").add_subparsers(dest="action", required=True)
     for action in ("create", "rotate", "revoke"):
@@ -451,17 +461,39 @@ def main():
     args = parser.parse_args()
     if not args.command:
         args = parser.parse_args(menu() if REGISTRY.exists() else ["setup"])
+    def manage(options):
+        require_root()
+        check_install_path()
+        import updates
+        from types import SimpleNamespace
+        try:
+            relay = SimpleNamespace(ROOT=ROOT, KEY=KEY, CERT=CERT, COMPOSE=COMPOSE,
+                                    config=config, pinned_image=pinned_image, registry=registry,
+                                    save=save, health=health)
+            updates.Updater(relay).execute(options)
+        except (RuntimeError, ValueError, KeyError, OSError, subprocess.SubprocessError) as error:
+            raise SystemExit(f"Proxy update failed: {error}") from None
+
     with (ROOT / ".proxyctl.lock").open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
-        if args.command == "renew-hook":
+        if args.command in ("updates", "rollback") or (args.command == "update" and pinned_image()):
+            manage(args)
+        elif args.command == "renew-hook":
             renew()
         elif args.command == "setup":
+            require(not args.auto_update or pinned_image(), "Automatic updates require the prebuilt installer.")
             if args.non_interactive:
                 with redirect_stdout(sys.stderr):
                     result = setup(args)
+                    if args.auto_update:
+                        manage(parser.parse_args(["updates", "enable"]))
                 print(json.dumps(result))
             else:
                 setup(args)
+                if args.auto_update or (pinned_image() and not args.settings and
+                        not (ROOT / ".updates/state.json").exists() and
+                        input("Enable signed patch updates daily at 03 UTC? [y/N] ").lower() in ("y", "yes")):
+                    manage(parser.parse_args(["updates", "enable"]))
         elif args.command in ("status", "doctor", "update"):
             cfg = config()
             require(cfg.get("WILMAI_TENANT_HOST") and cfg.get("WILMAI_BIND_IP") and REGISTRY.exists(),
@@ -470,12 +502,8 @@ def main():
                 require_root()
                 check_install_path()
                 registry()
-                # Pull or build before replacing the running container.
-                image = pinned_image()
-                if image:
-                    subprocess.run(["docker", "pull", image], check=True)
-                else:
-                    subprocess.run(COMPOSE + ["build", "proxy"], check=True)
+                require(not args.check and not args.version, "Release checks require a prebuilt installation.")
+                subprocess.run(COMPOSE + ["build", "proxy"], check=True)
                 subprocess.run(COMPOSE + ["up", "-d", "--no-build", "proxy"], check=True)
             active = True
             print("Image", pinned_image() or "local build")

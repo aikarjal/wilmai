@@ -25,7 +25,7 @@ class HostChecks(TestCase):
             self.assertEqual(package.read_bytes(), first)
             with tarfile.open(package) as archive:
                 self.assertEqual(set(archive.getnames()), {"wilmai-proxy/" + name for name in
-                    ("compose.yaml", "proxyctl", "setup.sh", "prerequisites.py")})
+                    ("compose.yaml", "proxyctl", "setup.sh", "prerequisites.py", "updates.py")})
                 compose = archive.extractfile("wilmai-proxy/compose.yaml").read().decode()
                 self.assertIn("image: ghcr.io/aikarjal/wilmai-proxy@" + digest, compose)
                 self.assertNotIn("build:", compose)

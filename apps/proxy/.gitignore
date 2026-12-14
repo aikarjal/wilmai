@@ -3,3 +3,4 @@
 /.env
 /.proxyctl.lock
 /__pycache__/
+/.updates/

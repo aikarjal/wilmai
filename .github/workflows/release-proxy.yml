@@ -29,6 +29,7 @@ jobs:
           [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ && "$GITHUB_REF_NAME" == "proxy-v$version" ]]
           cargo test --locked
           python3 test-prerequisites.py
+          python3 test-updates.py
           python3 test-setup.py
       - name: Build native image
         run: |

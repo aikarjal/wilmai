@@ -6,6 +6,8 @@ Only use a relay for a blocked tenant where the school, network operator and age
 
 **[Install on UpCloud, another VPS or a private Linux server](UPCLOUD.md)**. The release installer pulls a signed [Docker image](https://github.com/aikarjal/wilmai/pkgs/container/wilmai-proxy) pinned by digest. No repository checkout or local build is required. If you have an existing gateway, start below.
 
+For a prebuilt installation, [enable optional automatic patch updates](UPCLOUD.md#install-the-updater-once). The updater verifies signed digests, tests on loopback and restores the previous image if the switch fails. The original 0.3.1 installer needs a one-time management file upgrade.
+
 ## Set up once
 
 These instructions cover relay 0.3.1, Home 0.5.0 Beta and CLI 2.8.0. CLI 2.7.0 uses the [process environment](#connect-an-agent). Check support with `wilma config proxy --help`.

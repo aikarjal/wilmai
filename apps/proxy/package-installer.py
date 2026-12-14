@@ -23,7 +23,7 @@ def package(digest, dest):
     asset = dest / f"wilmai-proxy-{version}.tar.gz"
     # Explicit file allowlist. Never include operator settings, secrets or build output.
     files = {"compose.yaml": compose.encode()}
-    for name in ("proxyctl", "prerequisites.py", "setup.sh"):
+    for name in ("proxyctl", "prerequisites.py", "updates.py", "setup.sh"):
         files[name] = (ROOT / name).read_bytes()
     with gzip.GzipFile(str(asset), "wb", mtime=0) as compressed, tarfile.open(fileobj=compressed, mode="w") as archive:
         for name, data in files.items():

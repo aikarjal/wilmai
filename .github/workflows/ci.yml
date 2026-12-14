@@ -32,4 +32,5 @@ jobs:
       - if: matrix.node == 22
         run: |
           python3 apps/proxy/test-prerequisites.py
+          python3 apps/proxy/test-updates.py
           python3 apps/proxy/test-setup.py
