@@ -1,6 +1,8 @@
 # Changelog
 
-## 2.7.0 (unreleased)
+## 2.7.0 (2026-12-14)
+
+_This release includes wilma-cli, MCP server, Claude Desktop extension, plugin and wilma skill 2.7.0, wilma-client 1.12.0, wilma-triage 2.0.2 and self-hosted relay source 0.2.0._
 
 **In short:** Most families can keep using Wilma as usual. If a city blocks a cloud agent, its operator now has a secure WebSocket option.
 
