@@ -33,6 +33,7 @@ const server = createServer((req, res) => {
     const events = [{ Id: "7", Date: "7.10.2026", Start: 510, End: 555, Text: { 0: "MA_ Matematiikka" }, OpeInfo: { 0: { kokonimi: "Opettaja Olli", lyhenne: "Oll" } } }];
     return send(200, "text/html", `<script>var eventsJSON = { Events : ${JSON.stringify(events)}, ActiveTyyppi: "" };</script>`);
   }
+  if (path === "/!1/messages/list") return send(200, "application/json", '{"Messages":[{"Id":5,"Subject":"Retki","Status":1}]}');
   if (path === "/!1/messages/5" && url.searchParams.get("format") === "json") return send(200, "application/json", fixture("message-thread.json"));
   if (path === "/!2/messages/6" && !url.search) {
     return send(200, "text/html", '<div id="page-content-area" class="panel-body"><h1>Vanha viesti</h1><table class="proptable"><tr><th>Lähettäjä</th><td>Opettaja</td></tr><tr><th>Lähetetty</th><td>5.10.2026 klo 8:00</td></tr></table><div class="inner">Sisältö</div></div>');
@@ -71,6 +72,12 @@ try {
   assert.equal(day.length, 1);
   assert.equal(day[0].subject, "MA_ Matematiikka");
   assert.ok(requests.some((r) => r.startsWith("/!2/api/v1/schedules/timetable")) && requests.includes("/!2/schedule?date=07.10.2026"));
+
+  // Listing must never open an unread thread, even to fill in missing details.
+  const beforeList = requests.length;
+  const inbox = await kid.messages.list();
+  assert.equal(inbox[0].unread, true);
+  assert.deepEqual(requests.slice(beforeList), ["/!1/messages/list"]);
 
   // Messages: the thread as JSON; an older Wilma falls back to the page.
   const thread = await kid.messages.get(5);

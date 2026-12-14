@@ -103,9 +103,7 @@ try {
     assert.ok(saved.profiles[0].passwordObfuscated, "password in the file");
     assert.equal(saved.profiles[0].secrets, undefined);
     assert.equal(saved.keychainLogins, undefined);
-    assert.ok((await sessions())[v1()], "session under the old label");
-    assert.ok((await sessions())[v2()], "and the new one");
-    assert.equal((await sessions())[v1()].state, (await sessions())[v2()].state, "the same session");
+    assert.deepEqual(Object.keys(await sessions()), [v2()], "file login writes only v2");
     await students();
     const status = await json(["config", "secrets"]);
     assert.equal(status.setting, "file");
@@ -113,10 +111,22 @@ try {
     assert.deepEqual(await keychain(), {}, "nothing written to the keychain");
   }
 
+  // Moving with the cache disabled still removes the old password-derived label.
+  useFolder("disabled-cache");
+  {
+    await login();
+    await writeFile(sessionsPath, JSON.stringify({ [v1()]: (await sessions())[v2()] }));
+    const status = await json(["config", "secrets", "auto"], { WILMAI_NO_SESSION_CACHE: "1" });
+    assert.equal(status.moved[0].outcome, "moved");
+    assert.deepEqual(await sessions(), {}, "no old label left and no new cache entry");
+  }
+
   // --- Turning it on moves the login, its session too: no Wilma login, no keychain read afterwards.
   useFolder("main");
   {
     await login();
+    // Upgrade an old installation straight to the keychain, without a prior data command.
+    await writeFile(sessionsPath, JSON.stringify({ [v1()]: (await sessions())[v2()] }));
     const before = wilma.loginPosts;
     const status = await json(["config", "secrets", "auto"]);
     assert.equal(status.setting, "auto");
@@ -194,8 +204,7 @@ try {
     assert.equal(saved.profiles[0].secretId, undefined);
     assert.deepEqual(saved.keychainLogins, {}, "the reservation is gone");
     assert.equal((await keychain()).entries[id], undefined, "the entry is deleted");
-    assert.ok((await sessions())[v1()], "the session moved back");
-    assert.ok((await sessions())[v2()], "a file login keeps both labels");
+    assert.deepEqual(Object.keys(await sessions()), [v2()], "moving back never recreates v1");
     await students();
     assert.equal(wilma.loginPosts, before, "no Wilma login");
   }

@@ -203,6 +203,7 @@ export class WilmaClient {
   }
 
   messages = {
+    /** List message headers and unread flags without opening the threads. */
     list: async (folder: MessageFolder = "inbox"): Promise<Message[]> => {
       const folderPaths: Record<MessageFolder, string> = {
         inbox: "/messages/list",
@@ -220,8 +221,9 @@ export class WilmaClient {
     },
 
     /**
-     * One message with its replies. Wilma answers `?format=json` with the whole
-     * thread; older versions only have the HTML page, which is parsed instead.
+     * Open a message with its replies. Wilma marks it read, including when
+     * fetched as JSON. Use messages.list() to leave unread messages unopened.
+     * Older versions only have the HTML page, which is parsed instead.
      */
     get: async (messageId: number): Promise<Message> => {
       try {

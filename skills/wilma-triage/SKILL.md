@@ -1,6 +1,6 @@
 ---
 name: wilma-triage
-version: 2.0.0
+version: 2.0.1
 description: Daily triage of Wilma school notifications for Finnish parents. Fetches exams, messages, news, schedules, homework, and lesson notes (merkinnät) — filters for actionable items, downloads and reads important bulletin attachments, syncs exams to the family calendar, and reports via chat. Requires the `wilma` skill (WilmAI MCP tools or wilma CLI); calendar sync uses whatever calendar tool the agent has (e.g. the `gog` CLI on OpenClaw, or a calendar connector).
 metadata:
   {
@@ -41,6 +41,8 @@ On first use, collect and store configuration:
 Over time, the user will give feedback on what to report and what to skip — store these preferences in MEMORY.md. The triage gets smarter with use.
 
 ## Workflow
+
+**Opening a message marks it as read in Wilma.** This includes weekly letters and invitations. The summary and message list leave unread messages unread.
 
 1. **Fetch data** — one call covers what's new for every child: `wilma_summary` with `since`, or the CLI below. Use the date of the last run (stored in MEMORY.md), or yesterday. It returns today's and the next school day's lessons, upcoming exams (with start times when given), homework, lesson notes (teachers' feedback and absences), bulletins and messages from that day on, plus every unread message.
    ```bash

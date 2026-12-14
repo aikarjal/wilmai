@@ -17,7 +17,7 @@ import {
 } from "@wilm-ai/wilma-client";
 import { fileNameFromResponse, readResponseCapped } from "./downloads.js";
 import type { SessionStore } from "./session-store.js";
-import { fileLoginKeys, type SessionKeys } from "./session-keys.js";
+import { passwordLoginKeys, type SessionKeys } from "./session-keys.js";
 
 /**
  * An error with a stable code for agents and scripts (the CLI's JSON errors
@@ -275,7 +275,7 @@ export interface AccessAccount {
   profile: WilmaProfile;
   /** The password when Wilma needs a new login (a keychain read), never while a saved session works. */
   password?: () => Promise<string>;
-  /** Where its session is saved and pooled; by default today's key (address, username and password). */
+  /** Where its session is saved and pooled. Defaults to a password login. */
   keys?: SessionKeys;
   mfa?: MfaCallback;
   /** The Wilma's name, shown to tell children apart when there are several logins. */
@@ -422,57 +422,37 @@ export function useSessionStore(store: SessionStore | undefined): void {
  * in only when that one has ended too. Each login ends the others, so this
  * keeps WilmAI's programs from logging each other out.
  */
-function rememberSession(keys: string[], client: WilmaClient, opts: { fresh: boolean }): void {
+function rememberSession(keys: SessionKeys, client: WilmaClient, opts: { fresh: boolean }): void {
   const store = sessionStore;
   if (!store) return;
   const save = (state: string): Promise<void> => {
-    const saving = saveUnder(store, keys, state).catch(() => {});
+    const saving = store.save(keys.sessionKey, state, keys.legacyKey).catch(() => {});
     pendingSaves.add(saving);
     void saving.finally(() => pendingSaves.delete(saving));
     return saving;
   };
-  client.useSharedSession({ load: () => loadNewest(store, keys), save });
+  client.useSharedSession({ load: () => store.load(keys.sessionKey, keys.legacyKey), save });
   // A resumed session is already saved (and another process may have saved a newer one since).
   if (opts.fresh) void save(client.exportSession());
 }
 
-/** A login's session under any of its labels, the newest (a store without that falls back to the first found). */
-async function loadNewest(store: SessionStore, keys: string[]): Promise<string | null> {
-  if (store.loadNewest) return store.loadNewest(keys);
-  for (const key of keys) {
-    const state = await store.load(key);
-    if (state) return state;
-  }
-  return null;
-}
-
-async function saveUnder(store: SessionStore, keys: string[], state: string): Promise<void> {
-  if (store.saveAll) return store.saveAll(keys, state);
-  for (const key of keys) await store.save(key, state);
-}
-
-async function removeUnder(store: SessionStore, keys: string[]): Promise<void> {
-  if (store.removeAll) return store.removeAll(keys);
-  for (const key of keys) await store.remove(key);
-}
-
 const pendingSaves = new Set<Promise<void>>();
 
-/** The keys of a login known by its password (file and environment logins): both labels, v1 in the pool. */
+/** A plain profile has a password. Keychain logins supply their own keys. */
 function defaultKeys(profile: WilmaProfile): SessionKeys {
-  return fileLoginKeys(profile.baseUrl, profile.username, profile.password);
+  return passwordLoginKeys(profile.baseUrl, profile.username, profile.password);
 }
 
 /**
  * Keep a session that is already logged in — e.g. the one the login page just
  * verified — so the first tool call needs no second login (and, with two-step
- * verification, no second code). `keys` are the saved login's (v2 for a
- * keychain login); without them, today's keys from the profile.
+ * verification, no second code). Use the saved login's keys when available,
+ * otherwise derive them from the supplied credentials.
  */
 export function adoptSession(profileOrKeys: WilmaProfile | SessionKeys, client: WilmaClient): void {
-  const keys = "sessionKeys" in profileOrKeys ? profileOrKeys : defaultKeys(profileOrKeys);
+  const keys = "sessionKey" in profileOrKeys ? profileOrKeys : defaultKeys(profileOrKeys);
   pool.set(keys.poolKey, { client: Promise.resolve(client), lastUsed: Date.now() });
-  rememberSession(keys.sessionKeys, client, { fresh: true });
+  rememberSession(keys, client, { fresh: true });
 }
 
 /**
@@ -504,21 +484,21 @@ export async function logoutSession(profile: WilmaProfile, keys: SessionKeys = d
   // one, which another process may have replaced since. At most one is live.
   const pooled = entry ? await entry.client.catch(() => null) : null;
   const pooledState = pooled?.exportSession();
-  const saved = sessionStore ? await loadNewest(sessionStore, keys.sessionKeys).catch(() => null) : null;
+  const saved = sessionStore ? await sessionStore.load(keys.sessionKey, keys.legacyKey).catch(() => null) : null;
   let ended = pooled ? await pooled.logout() : false;
   if (pool.get(keys.poolKey) === entry) pool.delete(keys.poolKey);
   if (saved && saved !== pooledState) {
     const resumed = WilmaClient.resume({ ...profile, studentNumber: null }, saved);
     if (resumed && (await resumed.logout())) ended = true;
   }
-  if (sessionStore) await removeUnder(sessionStore, keys.sessionKeys);
+  if (sessionStore) await sessionStore.remove(keys.sessionKey, keys.legacyKey);
   return ended;
 }
 
 /** Forget one login's session without ending it in Wilma (when the login itself is removed). */
 export async function forgetSession(profile: WilmaProfile, keys: SessionKeys = defaultKeys(profile)): Promise<void> {
   pool.delete(keys.poolKey);
-  if (sessionStore) await removeUnder(sessionStore, keys.sessionKeys);
+  if (sessionStore) await sessionStore.remove(keys.sessionKey, keys.legacyKey);
 }
 
 function pooledSession(account: AccessAccount): Promise<WilmaClient> {
@@ -534,10 +514,10 @@ function pooledSession(account: AccessAccount): Promise<WilmaClient> {
     const client = (async () => {
       // A saved session first; it logs in again by itself if Wilma has ended it
       // (reading a keychain login's password only then).
-      const saved = sessionStore ? await loadNewest(sessionStore, keys.sessionKeys).catch(() => null) : null;
+      const saved = sessionStore ? await sessionStore.load(keys.sessionKey, keys.legacyKey).catch(() => null) : null;
       const resumed = saved ? WilmaClient.resume({ ...profile, password: lazy ?? profile.password }, saved, account.mfa) : null;
       const client = resumed ?? (await WilmaClient.login({ ...profile, password: lazy ? await lazy() : profile.password }, account.mfa));
-      rememberSession(keys.sessionKeys, client, { fresh: !resumed });
+      rememberSession(keys, client, { fresh: !resumed });
       return client;
     })();
     const created = { client, lastUsed: now };

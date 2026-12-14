@@ -334,7 +334,7 @@ const en: HomeCopy = {
       },
       {
         q: "How is it different from WilmAI for AI assistants?",
-        a: "WilmAI for assistants lets Claude, ChatGPT or another assistant read Wilma for you, and it only reads. WilmAI Home is an app you use yourself, with AI or without, and it can also send replies, sign-ups and absence reports. You can use either, or both."
+        a: "WilmAI for assistants lets Claude, ChatGPT or another assistant read Wilma for you. Wilma marks messages the assistant opens as read. WilmAI Home is an app you use yourself, with AI or without, and it can also send replies, sign-ups and absence reports. You can use either, or both."
       }
     ]
   },
@@ -629,7 +629,7 @@ const fi: HomeCopy = {
       },
       {
         q: "Miten tämä eroaa tekoälyavustajien WilmAI:sta?",
-        a: "Avustajien WilmAI antaa Clauden, ChatGPT:n tai muun avustajan lukea Wilmaa puolestasi, ja se vain lukee. WilmAI Home on sovellus, jota käytät itse, tekoälyn kanssa tai ilman, ja se osaa myös lähettää vastauksia, ilmoittautumisia ja poissaoloilmoituksia. Voit käyttää kumpaa tahansa tai molempia."
+        a: "Avustajien WilmAI antaa Clauden, ChatGPT:n tai muun avustajan lukea Wilmaa puolestasi. Wilma merkitsee avustajan avaamat viestit luetuiksi. WilmAI Home on sovellus, jota käytät itse, tekoälyn kanssa tai ilman, ja se osaa myös lähettää vastauksia, ilmoittautumisia ja poissaoloilmoituksia. Voit käyttää kumpaa tahansa tai molempia."
       }
     ]
   },

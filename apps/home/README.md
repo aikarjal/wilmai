@@ -205,14 +205,14 @@ Wilma elsewhere (a browser, the phone app), and the other way round. Within
 WilmAI there's one session: the app, the CLI and assistants' connectors share
 the CLI's session file (`~/.config/wilmai/wilmai-sessions.json`), so when one
 of them signs in, the others continue that session instead of signing in
-again. A login's session is there under two labels while the old one is
-retired, as the CLI does it: v2 (SHA-256 of `wilmai-session-v2`, the address
-and the username) always, and v1 (the address, username and password) while
-the app knows the password; it keeps the v1 label with its own saved session.
-It looks under both and takes the newer, and removes both when the parent
-signs the login out, removes it, or resets the app. It never reads the CLI's
-settings to choose a label, so it shares the session however the CLI keeps
-its password. The app never signs in by itself; only when no WilmAI session is alive
+again. Home saves sessions only under v2, a label derived from the Wilma
+address and username. It can still find the old password-based label (v1)
+using a remembered password or a label kept by an older Home version.
+On lookup it keeps the newer valid session under v2 and removes the
+matching v1 entry. At startup it also removes the old label from its local
+copy of each restored login. Signing out or removing a login clears both
+known labels. For sharing, use CLI or extension 2.5.0 or later and Home
+0.4.0 or later. The app never signs in by itself; only when no WilmAI session is alive
 (Wilma opened on the phone or in a browser) does it ask you. A send that meets
 a changed session posts nothing, prepares the form again and asks again.
 
@@ -331,7 +331,10 @@ a changed session posts nothing, prepares the form again and asks again.
   ⌘- or Shift-click adds or removes a child; keys `0` and `1`–`9`.
 - **Messages**: conversations (sent ones included), bulletins and **event
   invitations** for every child in one list (teacher notes are in Notes), with child filter, search and
-  keys (`j`/`k`, `e` done, `r` reply, `/` search). An invitation waiting for
+  keys (`j`/`k`, `e` done, `r` reply, `/` search). **Opening a message marks it
+  as read in Wilma.** This includes invitations and messages opened by AI.
+  Turn off **Open new messages in the background** in Settings to let the AI
+  sort unread messages by subject until you open them. An invitation waiting for
   an answer shows its times with "Sign up" (and "Won't attend", Wilma's "En
   osallistu", with a way to take it back) right under the ask, at the top
   of the message (a sign-up deadline at midnight reads as the day before,
@@ -416,7 +419,7 @@ allows it.
   Jev key an earlier build kept in the keychain, once, to move it;
   `secrets_read/write/delete` keep the app's own entry in the keychain;
   `shared_session_get/set/remove` read, write and remove a login's session in
-  the shared session file (both labels); `update_manifest` checks wilm.ai for
+  the shared session file (v2 writes and v1 migration); `update_manifest` checks wilm.ai for
   a newer version.
   The window may only call those, move itself and open https links in the
   browser (`src-tauri/capabilities`).

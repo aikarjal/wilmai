@@ -94,7 +94,7 @@ export interface SavedSession {
   account: AccountInfo;
   /** wilma-client's exportSession(): the login's cookies ("" when Wilma ended it). */
   state: string;
-  /** The login's v1 label in WilmAI's shared session file, made while the app had its password (see SharedLogin). */
+  /** Read only when upgrading a session saved by an older Home. Never persisted again. */
   v1Key?: string;
 }
 
@@ -673,8 +673,13 @@ export async function savedSession(): Promise<SavedSession | null> {
   return upgradeSession(await get<SavedSession>("session").catch(() => undefined));
 }
 
+// Keep the upgrade input out of all new IndexedDB writes.
+function persistedSession({ account, state }: SavedSession) {
+  return { account, state };
+}
+
 export function saveSession(session: SavedSession | null) {
-  writes = writes.then(() => session ? set("session", session) : del("session")).catch(() => {});
+  writes = writes.then(() => session ? set("session", persistedSession(session)) : del("session")).catch(() => {});
   return writes;
 }
 
@@ -696,7 +701,7 @@ export function saveLinkedSession(account: AccountInfo | null, session: SavedSes
     .then(async () => {
       if (!account) return del("linkedSessions");
       const saved = { ...((await get<Record<string, SavedSession>>("linkedSessions")) ?? {}) };
-      if (session) saved[accountKey(account)!] = session;
+      if (session) saved[accountKey(account)!] = persistedSession(session);
       else delete saved[accountKey(account)!];
       await set("linkedSessions", saved);
     })

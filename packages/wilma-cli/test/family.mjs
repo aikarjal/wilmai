@@ -61,7 +61,7 @@ function mockWilma(name, users) {
       return send(200, "application/json", JSON.stringify({ payload: user.children.map(([number, child]) => ({ type: user.role, slug: `!${number}`, name: child })) }));
     }
     if (/^\/!\d+\/messages\/list$/.test(url)) {
-      return send(200, "application/json", JSON.stringify({ Messages: user.inbox.map(([Id, Subject]) => ({ Id, Subject, TimeStamp: "2026-11-01 10:00", Sender: `Opettaja ${name}` })) }));
+      return send(200, "application/json", JSON.stringify({ Messages: user.inbox.map(([Id, Subject]) => ({ Id, Subject, Status: 1, TimeStamp: "2026-11-01 10:00", Sender: `Opettaja ${name}` })) }));
     }
     if (/^\/!\d+\/messages\/list\/appointments$/.test(url)) return send(200, "application/json", user.appointments ? real("appointments-list.json") : '{"Messages": []}');
     const read = /^\/!\d+\/messages\/(\d+)\?format=json$/.exec(url);
@@ -150,6 +150,10 @@ try {
   const messages = await json(["messages"]);
   assert.deepEqual(byName(messages, "Kiia Example").messages.map((m) => m.subject), ["Vanhempainilta"], "the parent's inbox for Kiia");
   assert.deepEqual(byName(messages, "Aino Example").messages.map((m) => m.subject), ["Retki"], "the college's own inbox");
+  assert.equal(byName(messages, "Kiia Example").messages[0].unread, true);
+  const brief = await json(["summary", "--student", "Kiia"]);
+  assert.ok(brief.students[0].summary.messages.some((m) => m.wilmaId === 41 && m.unread));
+  assert.ok(!city.requests.some((r) => /\/messages\/\d+/.test(r)), "lists and summaries must not open threads");
   // Ids are only unique within one Wilma: reading one needs the child it was listed under.
   await jsonError(["messages", "41"], "student_required", /Pass the student/);
   assert.equal((await json(["messages", "41", "--student", "Aino"])).message.content, "B parent");
@@ -226,9 +230,10 @@ try {
       const schema = tools.find((t) => t.name === tool).inputSchema.properties;
       for (const param of params) assert.ok(schema[param], `${tool} takes ${param}`);
     }
-    // Every Wilma tool still only reads (the log in and out tools, and saving a copy of a file, aside).
+    // Opening a thread marks it read, even though the request is a GET.
+    assert.match(tools.find((t) => t.name === "wilma_read_message").description, /marks the message as read/);
     const writes = tools.filter((t) => !t.annotations.readOnlyHint).map((t) => t.name).sort();
-    assert.deepEqual(writes, ["wilma_get_news_attachment", "wilma_get_printout", "wilma_login", "wilma_logout"]);
+    assert.deepEqual(writes, ["wilma_get_news_attachment", "wilma_get_printout", "wilma_login", "wilma_logout", "wilma_read_message"]);
 
     const account = await call("wilma_account");
     assert.deepEqual(

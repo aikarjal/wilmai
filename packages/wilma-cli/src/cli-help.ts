@@ -73,7 +73,7 @@ const COMMAND_HELP: Record<string, CommandHelp> = {
   },
   messages: {
     usage: [`wilma messages [--folder inbox|outbox|appointments|archive|drafts] [--limit 20] [${STUDENT}]`, `wilma messages <id> [${STUDENT}]`],
-    about: "Messages, newest first (subject, sender, date, unread, replyCount), or one message with its whole thread of replies.",
+    about: "List messages without opening them (subject, sender, date, unread, replyCount). Opening a thread with messages <id> or messages read <id> marks it as read in Wilma. To keep messages unread, use messages without an id or use summary.",
     examples: ["wilma messages", "wilma messages --folder appointments", "wilma messages 27164611"],
   },
   news: {
@@ -146,7 +146,7 @@ const OVERVIEW: [string, string][] = [
   ["exams", "upcoming exams with topics and start times"],
   ["homework", "recent homework"],
   ["notes [summary]", "lesson notes: absences and teachers' feedback; summary counts them"],
-  ["messages [id]", "messages, or one with its replies"],
+  ["messages [id]", "list messages, or open a thread (marks it as read in Wilma)"],
   ["news [id [download r]]", "bulletins, one bulletin, or a linked file"],
   ["grades", "exam grades: recent, or --from <date> for a period"],
   ["gradebook", "course and report-card grades"],
@@ -165,7 +165,7 @@ const OVERVIEW: [string, string][] = [
 export function generalHelp(): string {
   const width = Math.max(...OVERVIEW.map(([name]) => name.length));
   return [
-    "WilmAI: read Finland's Wilma school system (read-only).",
+    "WilmAI: read Finland's Wilma school system.",
     "",
     "Usage: wilma <command> [options]",
     "",

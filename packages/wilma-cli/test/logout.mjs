@@ -88,8 +88,7 @@ const json = async (args, extraEnv, config) => {
   return JSON.parse(result.stdout);
 };
 const savedSessions = async (path = sessionsPath) => Object.keys(JSON.parse(await readFile(path, "utf8").catch(() => "{}")));
-// One login's session is saved under two labels while the old one is retired (v1 with the password, v2 without):
-// count sessions, not entries.
+// Also count distinct states so duplicate labels cannot mask a missing login.
 const distinctSessions = async (path = sessionsPath) =>
   new Set(Object.values(JSON.parse(await readFile(path, "utf8").catch(() => "{}"))).map((entry) => entry.state)).size;
 const textOf = (result) => result.content.filter((c) => c.type === "text").map((c) => c.text).join("\n");
@@ -102,7 +101,7 @@ try {
   await json(["students"]);
   assert.equal(wilma.loginPosts, 1, "one login so far");
   assert.equal(await distinctSessions(), 1, "the session is saved");
-  assert.equal((await savedSessions()).length, 2, "under both labels");
+  assert.equal((await savedSessions()).length, 1, "only under v2");
 
   // Logging out ends that session in Wilma and forgets it; the login stays saved.
   const out = await json(["logout"]);
@@ -154,7 +153,10 @@ try {
   const envConfig = join(tempDirectory, "env", "config.json");
   const envAccount = { WILMA_TENANT: wilmaUrl, WILMA_USERNAME: "parent", WILMA_PASSWORD: "right" };
   await json(["students"], envAccount, envConfig);
+  const envSessions = join(tempDirectory, "env", "wilmai-sessions.json");
+  assert.equal((await savedSessions(envSessions)).length, 1);
   assert.equal((await json(["logout"], envAccount, envConfig)).logins[0].session, "ended");
+  assert.deepEqual(await savedSessions(envSessions), []);
   assert.equal(wilma.currentSid, null);
 
   // Nothing saved: nothing to do.
@@ -173,7 +175,7 @@ try {
   assert.equal(other.currentSid, null, "the removed login's session was ended in Wilma");
   assert.equal(wilma.currentSid, keptSid, "the other login's session is untouched");
   assert.equal(await distinctSessions(familySessions), 1, "only the removed login's session is forgotten");
-  assert.equal((await savedSessions(familySessions)).length, 2, "both of its labels are gone, the other login's stay");
+  assert.equal((await savedSessions(familySessions)).length, 1, "only the other login’s v2 stays");
   wilma.loginPosts = 0;
   await json(["students"], {}, familyConfig);
   assert.equal(wilma.loginPosts, 0, "the other login continues its session without logging in");

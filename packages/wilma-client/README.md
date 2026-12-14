@@ -1,6 +1,6 @@
 # @wilm-ai/wilma-client
 
-A TypeScript client for **Wilma**, the Finnish school information system, as a parent (guardian) sees it: schedule, homework, exams and grades, the gradebook, lesson notes and absences, messages with their replies, event invitations, bulletins and their attachments, and printouts. The main entry point only reads (and logs out); an experimental, separate entry point writes.
+A TypeScript client for **Wilma**, the Finnish school information system, as a parent (guardian) sees it: schedule, homework, exams and grades, the gradebook, lesson notes and absences, messages with their replies, event invitations, bulletins and their attachments, and printouts. Sending messages and submitting forms use a separate experimental entry point.
 
 It powers the [`wilma` CLI and MCP server](https://www.npmjs.com/package/@wilm-ai/wilma-cli) ([wilm.ai](https://wilm.ai)).
 
@@ -32,7 +32,8 @@ for (const student of await client.students()) {
   const summary = await kid.attendance.summary();    // counts by kind for the school year
   const gradebook = await kid.gradebook.get();       // subject > syllabus > course, with grades and dates
   const messages = await kid.messages.list("inbox"); // unread and replyCount included
-  const thread = await kid.messages.get(messages[0].wilmaId); // the message and its replies
+  // Opening a thread marks it as read in Wilma. Skip this call in a background recap.
+  if (messages.length) await kid.messages.get(messages[0].wilmaId);
   const invitations = await kid.invitations.list();   // event invitations, with whether the family has answered
   const details = await kid.student.get();            // class, class teacher and supervisors, with message links
   const recipients = await kid.messages.recipients(); // who the parent can write to: own teachers, staff, the other guardian
@@ -42,6 +43,10 @@ for (const student of await client.students()) {
 ```
 
 `onMfa(formkey)` returns a one-time code for accounts with two-step verification (e.g. generated from the authenticator setup key).
+
+### Message read status
+
+`messages.list()` and `invitations.list()` leave threads unopened. Use the list’s `unread` flag when building a recap. Both `messages.get(id)` and `invitations.get(id)` open a thread and mark it as read, even when Wilma returns JSON. The client cannot fetch the body while preserving unread status or mark an opened thread unread again.
 
 ### One session per account
 
@@ -89,7 +94,7 @@ JSON wherever Wilma has it: the account's roles, the front page (overview), mess
 
 ## Writing (experimental)
 
-`@wilm-ai/wilma-client/write` answers messages, writes to teachers, signs up for event invitations and reports absences. It's a separate entry point, so read-only tools such as the `wilma` CLI don't carry it.
+`@wilm-ai/wilma-client/write` answers messages, writes to teachers, signs up for event invitations and reports absences. The `wilma` CLI doesn't include this entry point.
 
 ```ts
 import { prepareAbsenceReport, sendAbsenceReport } from "@wilm-ai/wilma-client/write";

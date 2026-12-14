@@ -2,10 +2,12 @@
 
 ## 2.5.1 (unreleased)
 
-**In short:** when the keychain is locked, WilmAI now says so, and the help says to keep the file on servers, a Mac used as a server too. A Wilma that refuses connections from outside Finland now gets a clear message instead of "HTTP 403 for its login token". A fresh npm install passes `npm audit` again.
+**In short:** when the keychain is locked, WilmAI now says so, and the help says to keep the file on servers, a Mac used as a server too. A Wilma that refuses connections from outside Finland now gets a clear message instead of "HTTP 403 for its login token". A fresh npm install passes `npm audit` again. The CLI, MCP server and Home stop saving password hashes as session labels, and the CLI warns that opening a message marks it as read.
 
 ### Fixed
 
+- **Shared sessions, stage 2** ([#31](https://github.com/aikarjal/wilmai/issues/31)). The CLI, MCP server, desktop extension and Home now save sessions only under the password-free v2 label, including logins from the environment. They still read matching v1 entries and migrate the newest valid session automatically. Home also removes old labels from its own saved sessions. For sharing, use CLI or extension 2.5.0 or later and Home 0.4.0 or later.
+- **Opening a message marks it as read in Wilma** ([#30](https://github.com/aikarjal/wilmai/issues/30)). The CLI, client and assistant instructions explain this, and the MCP tool no longer advertises a read-only operation. Use `wilma messages` without an id or `wilma summary` to leave the messages unread.
 - **A login saved in the file because the keychain refused it** (locked, or someone said no) now says "the keychain couldn't be used just now (it may be locked)". Before, it said there was no keychain on the computer, which is only true where there's none, such as headless Linux.
 - **`wilma help config`** says to keep `file` on servers and for unattended runs, a Mac used as a server too: there `auto` picks the Keychain, which can be locked after a restart or over SSH.
 - **A Wilma that refuses the computer now says so** ([#26](https://github.com/aikarjal/wilmai/issues/26)). Some Wilmas, Helsinki's and Vantaa's among them, answer connections from outside Finland (a cloud computer abroad, say) with HTTP 403 before the password is sent, and the login stopped with "Wilma answered HTTP 403 for its login token". It now fails with `login_blocked`: the message says the password was never sent, and the hint suggests running WilmAI on a computer in Finland. The login page and the MCP tools say the same, and the tools tell the assistant not to start a new login.

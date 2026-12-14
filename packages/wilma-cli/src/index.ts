@@ -473,7 +473,7 @@ async function selectMessageToRead(access: WilmaAccess, student: string | undefi
     { value: "back", name: "Back" },
     ...messages.map((msg) => ({ value: String(msg.wilmaId), name: messageLine(msg) })),
   ];
-  const selected = await selectOrCancel<string>({ message: "Read which message?", choices });
+  const selected = await selectOrCancel<string>({ message: "Open which message? Wilma will mark it as read.", choices });
   if (!selected || selected === "back") return;
   console.clear();
   console.log(formatText("messages", "read", await access.message({ id: Number(selected), student })));

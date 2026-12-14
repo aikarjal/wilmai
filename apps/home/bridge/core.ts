@@ -188,32 +188,24 @@ export function sessionKeysOf(login: unknown): string[] {
 
 /** The newest session under any of the login's labels (on a tie, v2's), read with the CLI's own code. */
 export async function sharedSessionGet(repoRoot: string, login: unknown): Promise<{ state: string | null; savedAt: number | null; by: string | null }> {
-  const keys = sessionKeysOf(login);
-  const sessions = await sessionStore(repoRoot);
-  let newest: { key: string; savedAt: number; by: string | null } | null = null;
-  for (const key of keys) {
-    const info: { savedAt: number; by: string | null } | null = sessions.sessionInfo ? await sessions.sessionInfo(key) : null;
-    if (info && (!newest || info.savedAt > newest.savedAt)) newest = { key, ...info };
-  }
-  const state: string | null = newest ? await sessions.fileSessionStore.load(newest.key) : null;
-  return { state, savedAt: state ? newest!.savedAt : null, by: state ? newest!.by : null };
+  const [key, legacyKey] = sessionKeysOf(login);
+  const { readSessionEntry } = await sessionStore(repoRoot);
+  return (await readSessionEntry(key, legacyKey)) ?? { state: null, savedAt: null, by: null };
 }
 
-/** Save the app's session under every label of the login. */
+/** Save only v2, retiring any matching legacy entry in the same write. */
 export async function sharedSessionSet(repoRoot: string, login: unknown, state: unknown): Promise<{ ok: true }> {
   if (typeof state !== "string" || state.length > 65536 || !state.includes("Wilma2SID")) throw new HttpError(400, "Not a WilmAI session");
-  const keys = sessionKeysOf(login);
+  const [key, legacyKey] = sessionKeysOf(login);
   const { fileSessionStore } = await sessionStore(repoRoot);
-  if (fileSessionStore.saveAll) await fileSessionStore.saveAll(keys, state);
-  else for (const key of keys) await fileSessionStore.save(key, state);
+  await fileSessionStore.save(key, state, legacyKey);
   return { ok: true };
 }
 
 /** Signed out or forgotten in the app: the login's session goes, under every label. */
 export async function sharedSessionRemove(repoRoot: string, login: unknown): Promise<{ ok: true }> {
-  const keys = sessionKeysOf(login);
+  const [key, legacyKey] = sessionKeysOf(login);
   const { fileSessionStore } = await sessionStore(repoRoot);
-  if (fileSessionStore.removeAll) await fileSessionStore.removeAll(keys);
-  else for (const key of keys) await fileSessionStore.remove(key);
+  await fileSessionStore.remove(key, legacyKey);
   return { ok: true };
 }

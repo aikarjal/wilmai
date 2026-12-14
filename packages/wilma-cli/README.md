@@ -18,6 +18,10 @@ Opens a one-time login page in your browser: pick your school's Wilma and log in
 
 Without a browser: `wilma login --tenant <url|city> --username <name>` with the password in `WILMA_PASSWORD` or piped via `--password-stdin`. Or set `WILMA_TENANT`, `WILMA_USERNAME`, `WILMA_PASSWORD` (and `WILMA_TOTP_SECRET`) and skip the saved login.
 
+The CLI and MCP server cache sessions in `wilmai-sessions.json`, even for environment logins. Treat this file like a password. Set `WILMAI_NO_SESSION_CACHE=1` to skip caching.
+
+New sessions use only the Wilma address and username for their label. For file and environment logins, the first lookup also checks the old password-based label, keeps the newest valid session and removes the matching old label. No manual migration is needed. If you share sessions across programs, use CLI or extension 2.5.0 or later and Home 0.4.0 or later. Older versions cannot find sessions saved only under the new label.
+
 ## Log out
 ```bash
 wilma logout                  # every saved login; `wilma logout 2` for one (numbers from `wilma accounts`)
@@ -33,7 +37,7 @@ wilma homework
 wilma notes --days 7          # lesson notes: absences and teachers' feedback
 wilma notes summary           # those counted by kind for the school year
 wilma messages                # newest first; [new] and reply counts
-wilma messages 27164611       # one message with its whole thread
+wilma messages 27164611       # opens a thread and marks it as read
 wilma news                    # dated bulletins plus pinned ones; --older for the rest
 wilma news 73291              # one bulletin with its links
 wilma news 73291 download 1   # a file linked from it
@@ -43,6 +47,8 @@ wilma printouts               # PDFs such as report cards; `wilma printouts <id>
 wilma students
 wilma help <command>          # usage, examples and the JSON shape
 ```
+
+**Opening a thread marks it as read in Wilma.** This applies to `wilma messages <id>`, `wilma messages read <id>` and `wilma_read_message`, including invitations. For a daily recap that leaves messages unread, use `wilma summary` or `wilma messages` without an id (MCP equivalents `wilma_summary` and `wilma_list_messages`). These return subjects and unread flags without fetching bodies. WilmAI cannot mark an opened thread unread again.
 
 - **Every child by default.** `--student <number|name>` narrows to one (a number, the full name, or the start of a first or last name — never a loose match).
 - **JSON for programs, text for people.** Output is JSON when another program reads it (agents, pipes) and text in a terminal; `--json` or `--text` forces either. The JSON is the same as the MCP tools' — `{ students: [{ student, … }] }` — compact, with times in Finnish time and their offset (`2026-10-02T13:37:00+03:00`).
@@ -59,7 +65,7 @@ Running `wilma` without arguments in a terminal opens an interactive menu.
 ```bash
 wilma mcp
 ```
-Starts a stdio MCP server with read-only Wilma tools (`wilma_summary`, `wilma_schedule`, `wilma_read_news`, …) that return the same data as the commands, plus `wilma_logout`, which ends WilmAI's Wilma session like `wilma logout`. Add it to any MCP client as `npx -y @wilm-ai/wilma-cli@2 mcp`. Setup guides for Claude, ChatGPT, Grok Bot and OpenClaw: https://wilm.ai
+Starts a stdio MCP server with Wilma tools (`wilma_summary`, `wilma_schedule`, `wilma_read_news`, …) that return the same data as the commands, plus `wilma_logout`, which ends WilmAI's Wilma session like `wilma logout`. Add it to any MCP client as `npx -y @wilm-ai/wilma-cli@2 mcp`. Setup guides for Claude, ChatGPT, Grok Bot and OpenClaw: https://wilm.ai
 
 ## Bulletin attachments
 `wilma news <id>` lists every link in a bulletin (`resources`). Any resource can be downloaded with `wilma news <id> download <resource> [--output <directory>]` (the resource id also accepts a bare number, e.g. `1` for `resource-1`). Wilma-hosted files download through the session; external links are fetched without your Wilma login, and only from public websites. The result's `status` says what happened: `downloaded` (use the returned `path`) or `not_a_file` when the link answered with a web page (for example a sharing link that needs signing in — open it in a browser instead). `--output` defaults to the current directory; existing files are never overwritten.

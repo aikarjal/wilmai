@@ -427,19 +427,12 @@ pub fn run() {
  * file only this user can read. `by` names the program that saved it
  * ("cli", "mcp", "home"), so the app can tell which one started a session.
  *
- * A login's session has two labels while the old one is retired, as in the
- * CLI (packages/wilma-cli/src/session-keys.ts; docs/secret-store.md there,
- * machine 4):
- * - v2: SHA-256 hex of "wilmai-session-v2", the Wilma address (no trailing
- *   slash) and the lower-case username, made here from the login;
- * - v1: SHA-256 hex of the address, the lower-case username and the password.
- *   The window makes it while it has the password and keeps it with its saved
- *   session; older WilmAI programs know only this one.
- * The app saves under v2, and under v1 when it has it; it looks under both and
- * takes the newer entry; signing a login out or forgetting it removes both.
- * Nothing here reads the CLI's settings: the same keys work however the CLI
- * keeps its password.
+ * Stage 2 (CLI docs/secret-store.md): only v2 is written. When the window
+ * supplies a legacy key, look under both labels and migrate the newest valid
+ * entry to v2 without extending its lifetime. Sign-out removes both.
  */
+// Multiple logins can migrate at startup. Keep each file update together.
+static SESSION_FILE: std::sync::Mutex<()> = std::sync::Mutex::new(());
 const SESSION_TTL_MS: u64 = 6 * 60 * 60 * 1000;
 const MAX_STATE_BYTES: usize = 64 * 1024;
 
@@ -532,25 +525,36 @@ fn read_session(all: &serde_json::Value, key: &str, now: u64) -> Option<SharedEn
     Some(SharedEntry { state, saved_at, by })
 }
 
-/// The newest session under any of the login's labels that's recent enough to try (on a tie, the first label's).
-fn read_newest(content: &str, keys: &[String], now: u64) -> Option<SharedEntry> {
-    let all: serde_json::Value = serde_json::from_str(content).ok()?;
-    keys.iter().filter_map(|key| read_session(&all, key, now)).fold(None, |newest, entry| match newest {
-        Some(newest) if newest.saved_at >= entry.saved_at => Some(newest),
-        _ => Some(entry),
-    })
+/// v2 wins ties. Preserve the winning entry's original age and owner on migration.
+fn lookup_session(content: &str, keys: &[String], now: u64) -> (Option<SharedEntry>, Option<String>) {
+    let Ok(mut all) = serde_json::from_str::<serde_json::Value>(content) else { return (None, None) };
+    let current = read_session(&all, &keys[0], now);
+    let Some(legacy) = keys.get(1).filter(|key| **key != keys[0]) else { return (current, None) };
+    let old = read_session(&all, legacy, now);
+    let Some(map) = all.as_object_mut() else { return (None, None) };
+    let Some(raw) = map.remove(legacy) else { return (current, None) };
+    let newest = match (current, old) {
+        (Some(v2), Some(v1)) if v2.saved_at >= v1.saved_at => Some(v2),
+        (_, Some(v1)) => {
+            map.insert(keys[0].clone(), raw);
+            Some(v1)
+        }
+        (v2, None) => v2,
+    };
+    (newest, Some(all.to_string()))
 }
 
-/// The file's new content with `state` saved under every label (old entries dropped).
+/// Save only under v2, dropping expired entries and the matching legacy label.
 fn write_session(content: &str, keys: &[String], state: &str, now: u64) -> String {
     let mut all = match serde_json::from_str::<serde_json::Value>(content) {
         Ok(serde_json::Value::Object(map)) => map,
         _ => serde_json::Map::new(),
     };
     all.retain(|_, entry| entry.get("savedAt").and_then(|v| v.as_u64()).is_some_and(|at| now.saturating_sub(at) <= SESSION_TTL_MS));
-    for key in keys {
-        all.insert(key.to_owned(), serde_json::json!({ "state": state, "savedAt": now, "by": "home" }));
+    if let Some(legacy) = keys.get(1) {
+        all.remove(legacy);
     }
+    all.insert(keys[0].clone(), serde_json::json!({ "state": state, "savedAt": now, "by": "home" }));
     serde_json::Value::Object(all).to_string()
 }
 
@@ -594,11 +598,15 @@ fn replace_sessions_file(path: &std::path::Path, next: &str) -> Result<(), Strin
 #[tauri::command]
 async fn shared_session_get(login: SessionLogin) -> Result<Option<SharedEntry>, String> {
     let keys = session_keys(&login)?;
+    let _guard = SESSION_FILE.lock().unwrap_or_else(|e| e.into_inner());
     let Some(path) = sessions_path() else { return Ok(None) };
-    match std::fs::read_to_string(&path) {
-        Ok(content) => Ok(read_newest(&content, &keys, now_ms())),
-        Err(_) => Ok(None),
+    let Ok(content) = std::fs::read_to_string(&path) else { return Ok(None) };
+    let (entry, migrated) = lookup_session(&content, &keys, now_ms());
+    if let Some(next) = migrated {
+        // A read-only cache must not force another login.
+        let _ = replace_sessions_file(&path, &next);
     }
+    Ok(entry)
 }
 
 #[tauri::command]
@@ -607,6 +615,7 @@ async fn shared_session_set(login: SessionLogin, state: String) -> Result<(), St
         return Err("Not a WilmAI session".into());
     }
     let keys = session_keys(&login)?;
+    let _guard = SESSION_FILE.lock().unwrap_or_else(|e| e.into_inner());
     let path = sessions_path().ok_or("No home folder")?;
     let content = std::fs::read_to_string(&path).unwrap_or_default();
     replace_sessions_file(&path, &write_session(&content, &keys, &state, now_ms()))
@@ -616,6 +625,7 @@ async fn shared_session_set(login: SessionLogin, state: String) -> Result<(), St
 #[tauri::command]
 async fn shared_session_remove(login: SessionLogin) -> Result<(), String> {
     let keys = session_keys(&login)?;
+    let _guard = SESSION_FILE.lock().unwrap_or_else(|e| e.into_inner());
     let Some(path) = sessions_path() else { return Ok(()) };
     let Ok(content) = std::fs::read_to_string(&path) else { return Ok(()) };
     match remove_sessions(&content, &keys) {
@@ -1024,6 +1034,10 @@ mod tests {
         SessionLogin { base_url: "https://example.inschool.fi".into(), username: "Matti.M".into(), v1_key: v1_key.map(str::to_owned) }
     }
 
+    fn read_newest(content: &str, keys: &[String], now: u64) -> Option<SharedEntry> {
+        lookup_session(content, keys, now).0
+    }
+
     #[test]
     fn shared_session_file_like_the_cli() {
         let keys = vec!["a".repeat(64)];
@@ -1058,11 +1072,12 @@ mod tests {
     }
 
     #[test]
-    fn both_labels_saved_and_the_newer_read() {
+    fn only_v2_saved_and_the_newer_read() {
         let now = 10 * SESSION_TTL_MS;
         let keys = session_keys(&login(Some(V1))).unwrap();
         let written: serde_json::Value = serde_json::from_str(&write_session("{}", &keys, "{\"Wilma2SID\":1}", now)).unwrap();
-        assert_eq!((written[V2]["state"].as_str(), written[V1]["state"].as_str()), (Some("{\"Wilma2SID\":1}"), Some("{\"Wilma2SID\":1}")), "under both");
+        assert_eq!(written[V2]["state"].as_str(), Some("{\"Wilma2SID\":1}"));
+        assert!(written.get(V1).is_none());
 
         // An older program saved a newer session under v1 only; a keychain login of the CLI's, under v2 only.
         let file = |v2_at: u64, v1_at: u64| {
@@ -1077,6 +1092,19 @@ mod tests {
         assert_eq!(read_newest(&file(now - 5, now - 5), &keys, now).unwrap().state, "v2", "a tie: v2");
         assert_eq!(read_newest(&file(now - 5, now - 5), &keys[..1], now).unwrap().state, "v2", "without the password, v2 only");
         assert_eq!(read_newest(&file(now - SESSION_TTL_MS - 1, now - 10), &keys, now).unwrap().state, "v1", "an expired one doesn't count");
+
+        let old = serde_json::json!({ V1: { "state": "old", "savedAt": now - 7, "by": "cli" }, "other": { "savedAt": now } });
+        let (entry, migrated) = lookup_session(&old.to_string(), &keys, now);
+        assert_eq!(entry.unwrap().state, "old");
+        let migrated: serde_json::Value = serde_json::from_str(&migrated.unwrap()).unwrap();
+        assert_eq!(migrated, serde_json::json!({ V2: old[V1], "other": old["other"] }));
+        assert!(lookup_session(&migrated.to_string(), &keys, now).1.is_none());
+        let next: serde_json::Value = serde_json::from_str(&write_session(&old.to_string(), &keys, "new", now)).unwrap();
+        assert!(next.get(V1).is_none());
+        assert_eq!(next[V2]["state"], "new");
+        let (expired, cleaned) = lookup_session(&old.to_string(), &keys, now + SESSION_TTL_MS);
+        assert!(expired.is_none());
+        assert_eq!(serde_json::from_str::<serde_json::Value>(&cleaned.unwrap()).unwrap(), serde_json::json!({ "other": old["other"] }));
 
         let removed: serde_json::Value = serde_json::from_str(&remove_sessions(&format!(r#"{{"{V2}":{{}},"{V1}":{{}},"other":{{}}}}"#), &keys).unwrap()).unwrap();
         assert_eq!(removed, serde_json::json!({ "other": {} }), "signing out takes both, nothing else");
@@ -1093,9 +1121,13 @@ mod tests {
         std::fs::create_dir_all(dir.join("config.json")).unwrap();
         std::env::set_var("WILMAI_CONFIG_PATH", dir.join("config.json"));
         let state = "{\"Wilma2SID\":\"x\"}".to_owned();
+        let old = serde_json::json!({ V1: { "state": state, "savedAt": now_ms(), "by": "cli" } });
+        std::fs::write(dir.join("wilmai-sessions.json"), old.to_string()).unwrap();
+        assert_eq!(shared_session_get(login(Some(V1))).await.unwrap().unwrap().state, state);
+        assert_eq!(shared_session_get(login(None)).await.unwrap().unwrap().by.as_deref(), Some("cli"));
         shared_session_set(login(Some(V1)), state.clone()).await.unwrap();
         let file: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(dir.join("wilmai-sessions.json")).unwrap()).unwrap();
-        assert!(file.get(V1).is_some() && file.get(V2).is_some(), "under both labels");
+        assert!(file.get(V1).is_none() && file.get(V2).is_some(), "v2 only");
         assert_eq!(shared_session_get(login(None)).await.unwrap().unwrap().state, state, "found without the password");
         shared_session_remove(login(Some(V1))).await.unwrap();
         assert_eq!(std::fs::read_to_string(dir.join("wilmai-sessions.json")).unwrap(), "{}", "both gone");

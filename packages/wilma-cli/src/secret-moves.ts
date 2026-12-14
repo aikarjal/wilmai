@@ -2,12 +2,12 @@
  * Moving saved logins between the config file and the keychain (section 6
  * and machine 1 in docs/secret-store.md). Every step can be interrupted:
  *
- *   F  --reserve-->  F+  --entry, session copy, flip-->  K
+ *   F  --reserve-->  F+  --entry, session migration, flip-->  K
  *
  * F+ (a file login with an entry reserved in `keychainLogins`) is read from
  * the file, so a crash anywhere before the flip leaves a working login, and
- * the next move reuses its entry. A crash after the flip leaves a v1 session
- * entry tagged with the login's id, which any later run deletes.
+ * the next move reuses its entry. An interrupted 2.5.0 move can leave a tagged
+ * v1 session entry, which any later run deletes.
  */
 import { readdir, rm, stat } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
@@ -24,8 +24,8 @@ import {
   writeLoginSecrets,
   type LoginSecrets,
 } from "./secret-store.js";
-import { fileLoginKeys, keychainLoginKeys, sessionKeyV1, sessionKeyV2 } from "./session-keys.js";
-import { copySession, fileSessionStore, removeTaggedSessions } from "./session-store.js";
+import { keychainLoginKeys, passwordLoginKeys, sessionKeyV1, sessionKeyV2 } from "./session-keys.js";
+import { fileSessionStore, removeTaggedSessions } from "./session-store.js";
 
 /** Background moves wait this long after a failure. */
 const RETRY_AFTER_MS = 24 * 60 * 60 * 1000;
@@ -43,7 +43,7 @@ export interface MoveResult {
 const describe = (p: StoredProfile) => ({ id: p.id, wilma: p.tenantName ?? p.tenantUrl, username: p.username });
 const errorText = (err: unknown) => (err instanceof Error ? err.message : String(err));
 
-/** Move one file login to the keychain: reserve, write and check the entry, copy the session, flip, clean up. */
+/** Move one file login to the keychain: reserve, write and check the entry, migrate the session, flip, clean up. */
 export async function moveLoginToKeychain(id: string): Promise<MoveResult> {
   // 1. Reserve the entry in the config before it exists (F -> F+).
   let snapshot: StoredProfile | undefined;
@@ -77,11 +77,10 @@ export async function moveLoginToKeychain(id: string): Promise<MoveResult> {
     return { ...base, outcome: "failed", message: errorText(err) };
   }
 
-  // 3. The session goes with it (no new Wilma login, no new code), both entries tagged. With the labels
-  //    overlapping v2 is usually there already; an older program may have saved a newer one under v1 only.
+  // 3. Promote any legacy session before giving up access to its password-derived label.
   const v1 = sessionKeyV1(snapshot.tenantUrl, snapshot.username, password);
   const v2 = sessionKeyV2(snapshot.tenantUrl, snapshot.username);
-  await copySession(v1, v2, id).catch(() => false);
+  await fileSessionStore.load(v2, v1).catch(() => null);
 
   // 4. Flip, unless the login changed meanwhile (then the next run tries again).
   let flipped = false;
@@ -108,9 +107,10 @@ export async function moveLoginToKeychain(id: string): Promise<MoveResult> {
   });
   if (!flipped) return { ...base, outcome: "skipped", message: "The login changed while it was being moved; it's tried again next time." };
 
-  // 5. The old session entry (keyed by the password) goes; so does this process's client for it.
-  await fileSessionStore.remove(v1).catch(() => {});
-  dropPooledSession(fileLoginKeys(snapshot.tenantUrl, snapshot.username, password));
+  // 5. With caching disabled the lookup skipped migration. Otherwise the
+  // migration removes v1 atomically, so a failed write preserves the original.
+  if (process.env.WILMAI_NO_SESSION_CACHE === "1") await fileSessionStore.remove(v1).catch(() => {});
+  dropPooledSession(passwordLoginKeys(snapshot.tenantUrl, snapshot.username, password));
   return { ...base, outcome: "moved" };
 }
 
@@ -144,10 +144,9 @@ export async function moveLoginToFile(id: string): Promise<MoveResult> {
       flipped = true;
     });
     if (!flipped) return { ...base, outcome: "skipped", message: "The login changed while it was being moved; try again." };
-    // A file login uses both labels: the session stays under v2 and is copied to v1 for older programs.
-    const v2 = sessionKeyV2(profile.tenantUrl, profile.username);
-    const v1 = sessionKeyV1(profile.tenantUrl, profile.username, secrets.password);
-    await copySession(v2, v1, id).catch(() => false);
+    // The session stays under v2. An older client may have left a v1 entry.
+    const keys = passwordLoginKeys(profile.tenantUrl, profile.username, secrets.password);
+    await fileSessionStore.load(keys.sessionKey, keys.legacyKey).catch(() => null);
     dropPooledSession(keychainLoginKeys(profile.tenantUrl, profile.username, stamp));
   } else if (profile.secrets) {
     return { ...base, outcome: "failed", message: secretErrorMessage("unavailable", base.wilma) };

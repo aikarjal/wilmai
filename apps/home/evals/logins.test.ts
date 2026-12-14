@@ -9,9 +9,9 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
-import { set } from "idb-keyval";
+import { get, set } from "idb-keyval";
 import { accountKey, activateAccount, forgetPasswordsIfAsked, getState, knownFamilies, passwordOf, rememberPasswordOf, savedLinkedSessions, savedSession, setState, updateSettings } from "../src/data/store.ts";
-import { addWilma, changeLogin, forgetThisFamily, getBack, leaveDemo, openMessage, removeWilma, resetApp, setChildShown, signInAll, signInDemo, signInWithPassword, signOut, signOutWilma, syncNow } from "../src/data/engine.ts";
+import { addWilma, changeLogin, forgetThisFamily, getBack, leaveDemo, openMessage, removeWilma, resetApp, resume, setChildShown, signInAll, signInDemo, signInWithPassword, signOut, signOutWilma, syncNow } from "../src/data/engine.ts";
 import { familyChild, familyChildren, familyId, loginOfChild, loginOfId, logins, screenFor, slotFor, wilmaIdOf, wilmaNumber, wilmaPage } from "../src/data/logins.ts";
 import { buildFeed } from "../src/data/feed.ts";
 import { DEFAULT_SETTINGS, type AccountInfo } from "../src/data/model.ts";
@@ -625,7 +625,7 @@ test("a Wilma signed in with the WilmAI CLI's saved login before 0.4.0 asks for 
   }
 });
 
-test("the shared session file: both labels while the password is known, the v1 label kept with the session, both removed on signing out", async () => {
+test("the shared session file: v1 available in memory for migration and sign-out, never written to IndexedDB", async () => {
   await resetApp();
   updateSettings({ ...DEFAULT_SETTINGS, staySignedIn: true });
   const fakes = family();
@@ -636,7 +636,7 @@ test("the shared session file: both labels while the password is known, the v1 l
     const saves = shared.filter((x) => x.path === "session/set");
     assert.ok(saves.length > 0, "the app's new session saved for the other programs");
     assert.deepEqual(saves.at(-1)!.login, { baseUrl: NORTH, username: "parent", v1Key: v1 }, "v2 from the Wilma and username, and v1");
-    assert.equal((await savedSession())?.v1Key, v1, "the v1 label kept with the session, for the next start");
+    assert.equal((await savedSession())?.v1Key, undefined, "no password hash in the saved session");
     // A session from before 0.4.0 kept the label as sharedKey.
     await set("session", { ...(await savedSession())!, v1Key: undefined, sharedKey: v1 });
     assert.equal((await savedSession())?.v1Key, v1);
@@ -647,5 +647,40 @@ test("the shared session file: both labels while the password is known, the v1 l
   } finally {
     overrideBridge(null);
     await resetApp();
+  }
+});
+
+test("startup migrates both generations of Home's stored labels without another login", async () => {
+  await resetApp();
+  updateSettings({ ...DEFAULT_SETTINGS, staySignedIn: false, rememberPassword: false });
+  const fakes = family();
+  const { shared } = watched(fakes);
+  try {
+    assert.equal(await signInWithPassword(NORTH, "parent", "fictional-north", false, "guardian"), null);
+    assert.equal(await addWilma(SOUTH, "parent", "fictional-south"), null);
+    await syncNow();
+    const snapshot = getState().snapshot!;
+    const [[key, linked]] = Object.entries(await savedLinkedSessions());
+    const first = (await savedSession())!;
+    assert.equal(linked.v1Key, undefined);
+    await signOut();
+
+    // The primary still has cookies. The linked session ended, leaving only its label.
+    const north = v1Of(NORTH, "parent", "fictional-north");
+    const south = v1Of(SOUTH, "parent", "fictional-south");
+    setState({ snapshot });
+    await set("session", { ...first, sharedKey: north });
+    await set("linkedSessions", { [key]: { account: linked.account, state: "", v1Key: south } });
+    shared.length = fakes.north.requests.length = fakes.south.requests.length = 0;
+    await resume(await savedSession());
+    await savedLinkedSessions(); // Wait for the queued writes.
+    assert.deepEqual(shared.filter((x) => x.path === "session/get").map((x) => x.login.v1Key).sort(), [north, south].sort());
+    assert.deepEqual(await get("session"), first);
+    assert.deepEqual(await get("linkedSessions"), { [key]: { account: linked.account, state: "" } });
+    assert.equal(getState().loginStatus[0]?.live, true);
+    assert.equal(fakes.north.requests.length + fakes.south.requests.length, 0);
+  } finally {
+    await resetApp();
+    overrideBridge(null);
   }
 });

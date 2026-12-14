@@ -135,6 +135,7 @@ try {
 
   // Help: the overview, and per command with examples.
   assert.match((await run(["--help"])).stdout, /summary .*start here/);
+  assert.match((await run(["help", "messages"])).stdout, /marks it as read in Wilma/);
   assert.match((await run(["help", "schedule"])).stdout, /Usage: wilma schedule[\s\S]*Examples:/);
   assert.match((await run(["notes", "--help"])).stdout, /Usage: wilma notes/);
   assert.match((await run([])).stdout, /Usage: wilma <command>/, "no command from a program: help, not a prompt");

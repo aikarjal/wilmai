@@ -52,7 +52,7 @@ WilmAI connects Wilma, the system Finnish schools use for schedules, homework, e
 
 - **20 MCP tools.** Summary, schedule, homework, exams, grades and the gradebook, lesson notes and absences, class and teachers, messages with replies, news with attachments, printouts, and a logout. One call covers every child, across every Wilma the family uses.
 - **A CLI for people and agents.** Text in a terminal, JSON when a program reads it: the same JSON as the MCP tools. `wilma summary --since yesterday` returns only what's new, for daily runs.
-- **It all runs on your computer.** No WilmAI server, no account, no telemetry. It logs in only to your school's Wilma and can't send messages or change anything there. The password goes into a local login page, never into a chat, and is kept in a file only you can read or, if you prefer, in your computer's keychain.
+- **It all runs on your computer.** No WilmAI server, no account, no telemetry. It logs in only to your school's Wilma and can't send messages. Opening a message marks it as read in Wilma. The password goes into a local login page, never into a chat, and is kept in a file only you can read or, if you prefer, in your computer's keychain.
 - **Agent skills.** `wilma` teaches an agent the tools and commands; `wilma-triage` turns them into a morning briefing that flags what needs doing and puts exams in the family calendar.
 - **Any school on Wilma.** The login page finds your school's Wilma by city or school name. Two-step verification and families with several Wilmas work.
 - **Students can use it too.** With their own Wilma login, a student asks about their own lessons, homework and exams.
@@ -149,6 +149,8 @@ Or skip the saved login entirely by setting environment variables, e.g. in an ag
 | `WILMA_PASSWORD` | Wilma password |
 | `WILMA_TOTP_SECRET` | Authenticator setup key, if the account uses two-step verification |
 
+The CLI and MCP server cache sessions next to the config file, even for environment logins. The CLI, MCP server and Home now save sessions under a label based only on the Wilma address and username. They can still pick up an older session automatically. For session sharing, use CLI or extension 2.5.0 or later and Home 0.4.0 or later. Set `WILMAI_NO_SESSION_CACHE=1` to disable CLI and MCP session caching.
+
 Running `wilma` without arguments in a terminal opens an interactive menu.
 
 ## MCP server
@@ -157,7 +159,7 @@ Running `wilma` without arguments in a terminal opens an interactive menu.
 wilma mcp
 ```
 
-A stdio MCP server with these tools: `wilma_summary`, `wilma_schedule`, `wilma_homework`, `wilma_upcoming_exams`, `wilma_grades`, `wilma_gradebook`, `wilma_contacts`, `wilma_lesson_notes`, `wilma_lesson_notes_summary`, `wilma_list_messages`, `wilma_read_message`, `wilma_list_news`, `wilma_read_news`, `wilma_get_news_attachment`, `wilma_list_printouts`, `wilma_get_printout`, `wilma_account`, `wilma_find_school`, `wilma_login`, `wilma_logout`. They only read from Wilma, except that `wilma_logout` ends WilmAI's Wilma session. Every tool covers all children unless `student` is given, and the JSON is the same as the CLI's. If nobody is logged in, tools open the browser login and tell the assistant what to relay.
+A stdio MCP server with these tools: `wilma_summary`, `wilma_schedule`, `wilma_homework`, `wilma_upcoming_exams`, `wilma_grades`, `wilma_gradebook`, `wilma_contacts`, `wilma_lesson_notes`, `wilma_lesson_notes_summary`, `wilma_list_messages`, `wilma_read_message`, `wilma_list_news`, `wilma_read_news`, `wilma_get_news_attachment`, `wilma_list_printouts`, `wilma_get_printout`, `wilma_account`, `wilma_find_school`, `wilma_login`, `wilma_logout`. `wilma_read_message` marks the thread as read in Wilma. Use `wilma_list_messages` or `wilma_summary` to leave it unread. `wilma_logout` ends WilmAI's Wilma session. Every tool covers all children unless `student` is given, and the JSON is the same as the CLI's. If nobody is logged in, tools open the browser login and tell the assistant what to relay.
 
 Any MCP client can run it with `npx -y @wilm-ai/wilma-cli@2 mcp`. For Claude Code: `claude mcp add --scope user wilma -- npx -y @wilm-ai/wilma-cli@2 mcp` (`--scope user` makes it available in every project).
 
@@ -172,7 +174,8 @@ wilma summary                 # daily briefing for every child
 wilma schedule tomorrow
 wilma exams
 wilma notes --days 7          # absences and teachers' feedback
-wilma messages 27164611       # one message with its replies
+wilma messages                # list without opening threads
+wilma messages 27164611       # opens a thread and marks it as read
 wilma news 73291 download 1   # a file linked from a bulletin
 wilma help <command>
 ```

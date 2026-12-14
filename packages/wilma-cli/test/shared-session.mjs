@@ -50,7 +50,9 @@ for (const key of ["WILMA_TENANT", "WILMA_USERNAME", "WILMA_PASSWORD", "WILMA_TO
 const run = (args, extra = {}) =>
   new Promise((done) => execFile(process.execPath, [cliPath, ...args], { env: { ...env, ...extra } }, (error, stdout) => done({ code: error ? error.code : 0, stdout })));
 const key = createHash("sha256").update(`${wilma.url}\nparent\nright`).digest("hex");
-const stored = async () => JSON.parse(await readFile(sessionsPath, "utf8"))[key];
+const v2key = createHash("sha256").update(`wilmai-session-v2\n${wilma.url}\nparent`).digest("hex");
+const all = () => readFile(sessionsPath, "utf8").then(JSON.parse);
+const stored = async () => (await all())[v2key];
 const storedSid = async () => JSON.parse((await stored()).state).cookies.find((c) => c.key === "Wilma2SID").value;
 
 /** Another program (the desktop app) logs in and saves its session in the shared store. */
@@ -78,12 +80,15 @@ try {
   await account();
   assert.equal(wilma.loginPosts, 1, "the connector continues the saved session");
 
-  // The desktop app logs in and saves its session: the connector continues it on its next call, no login.
+  // An older desktop app logs in and saves only v1: the connector continues it on its next call, no login.
   await anotherProgramLogsIn();
   const appSid = wilma.currentSid;
   await account();
   assert.equal(wilma.loginPosts, 2, "no login by the connector");
   assert.equal(wilma.currentSid, appSid, "the app's session is still the live one");
+
+  assert.deepEqual(Object.keys(await all()), [v2key], "MCP migrated the older app's session");
+  assert.equal((await stored()).by, "home");
 
   // A CLI command meanwhile: the same session, no login.
   assert.equal((await run(["students", "--json"])).code, 0);
@@ -98,13 +103,9 @@ try {
   assert.equal(await storedSid(), wilma.currentSid, "and its session is saved for the other programs");
   assert.equal((await stored()).by, "mcp");
 
-  // The labels overlap (v1 with the password, v2 without): what the connector just saved is under both.
-  const v2key = createHash("sha256").update(`wilmai-session-v2\n${wilma.url}\nparent`).digest("hex");
-  const all = () => readFile(sessionsPath, "utf8").then(JSON.parse);
-  assert.equal((await all())[v2key]?.state, (await stored()).state, "saved under the new label too");
+  assert.deepEqual(Object.keys(await all()), [v2key], "MCP saves only v2");
 
-  // A newer program saves under the new label only (Home 0.4.0 also writes the old one; a keychain login doesn't):
-  // a CLI command continues it, no login.
+  // A newer Home saves under v2 only. The CLI continues it without a login.
   wilma.loginPosts += 1;
   wilma.currentSid = String(++wilma.sidCounter);
   const newer = await all();
@@ -114,19 +115,67 @@ try {
   assert.equal((await run(["students", "--json"])).code, 0);
   assert.equal(wilma.loginPosts, logins, "found under the new label: no login");
 
-  // The store itself: the newest entry among a login's labels wins, saving writes every label in one go, removing clears them all.
+  await writeFile(sessionsPath, JSON.stringify({ [key]: newer[v2key] }));
+  assert.equal((await run(["students", "--json"])).code, 0);
+  assert.deepEqual(await all(), newer, "a file login promotes a v1-only session");
+  assert.equal(wilma.loginPosts, logins);
+
+  // An environment login upgrades a cache from 2.5.0 without another login.
+  const credentials = { WILMA_TENANT: wilma.url, WILMA_USERNAME: "Parent", WILMA_PASSWORD: "right" };
+  const useEnvironment = async () => assert.equal((await run(["students", "--json"], credentials)).code, 0);
+  const other = { state: "another login", savedAt: Date.now() };
+  const current = newer[v2key];
+  const stale = { ...current, state: "stale", savedAt: current.savedAt - 1000 };
+  for (const previous of [{ [key]: current }, { [key]: stale, [v2key]: current }, { [key]: current, [v2key]: stale }]) {
+    await writeFile(sessionsPath, JSON.stringify({ ...previous, other }));
+    await useEnvironment();
+    assert.deepEqual(await all(), { [v2key]: current, other }, "keep the newest session, including its age and owner, and remove only this v1");
+    assert.equal(wilma.loginPosts, logins);
+  }
+  // A fresh login and a re-login after expiry must both write only v2.
+  await rm(sessionsPath);
+  await useEnvironment();
+  assert.deepEqual(Object.keys(await all()), [v2key]);
+  await useEnvironment();
+  assert.equal(wilma.loginPosts, logins + 1, "the environment login reuses v2");
+  wilma.currentSid = "phone";
+  await useEnvironment();
+  assert.equal(wilma.loginPosts, logins + 2);
+  assert.deepEqual(Object.keys(await all()), [v2key]);
+
+  const { passwordLoginKeys } = await import("../dist/session-keys.js");
+  assert.notEqual(passwordLoginKeys(wilma.url, "Parent", "right").poolKey, passwordLoginKeys(wilma.url, "Parent", "changed").poolKey);
+
+  // Concurrent lookups of different logins must not undo each other's migrations.
   process.env.WILMAI_CONFIG_PATH = join(tempDirectory, "unit", "config.json");
   const { fileSessionStore } = await import("../dist/session-store.js");
-  await fileSessionStore.save("a", "older");
-  await new Promise((r) => setTimeout(r, 5));
-  await fileSessionStore.save("b", "newer");
-  assert.equal(await fileSessionStore.loadNewest(["a", "b"]), "newer");
-  assert.equal(await fileSessionStore.loadNewest(["b", "a"]), "newer", "whatever the order");
-  await fileSessionStore.saveAll(["a", "b"], "both");
-  assert.equal(await fileSessionStore.load("a"), "both");
-  assert.equal(await fileSessionStore.load("b"), "both");
-  await fileSessionStore.removeAll(["a", "b"]);
-  assert.equal(await fileSessionStore.loadNewest(["a", "b"]), null);
+  await fileSessionStore.save("a", "first");
+  await fileSessionStore.save("b", "second");
+  await Promise.all([fileSessionStore.load("one", "a"), fileSessionStore.load("two", "b")]);
+  assert.equal(await fileSessionStore.load("one"), "first");
+  assert.equal(await fileSessionStore.load("two"), "second");
+  assert.equal(await fileSessionStore.load("a"), null);
+  assert.equal(await fileSessionStore.load("b"), null);
+  const unitPath = join(tempDirectory, "unit", "wilmai-sessions.json");
+  const tied = { old: { state: "v1", savedAt: current.savedAt }, new: current };
+  await writeFile(unitPath, JSON.stringify(tied));
+  process.env.WILMAI_NO_SESSION_CACHE = "1";
+  try {
+    assert.equal(await fileSessionStore.load("new", "old"), null);
+    await fileSessionStore.save("new", "disabled", "old");
+    assert.deepEqual(JSON.parse(await readFile(unitPath, "utf8")), tied, "disabled caching skips migration and writes");
+  } finally {
+    delete process.env.WILMAI_NO_SESSION_CACHE;
+  }
+  assert.equal(await fileSessionStore.load("new", "old"), current.state, "v2 wins a tie");
+  assert.deepEqual(JSON.parse(await readFile(unitPath, "utf8")), { new: current });
+  await writeFile(unitPath, JSON.stringify({ old: { state: "expired", savedAt: 1 } }));
+  assert.equal(await fileSessionStore.load("new", "old"), null);
+  assert.deepEqual(JSON.parse(await readFile(unitPath, "utf8")), {}, "remove an expired v1 without reviving it");
+  await fileSessionStore.save("old", "written by another version after lookup");
+  await fileSessionStore.save("new", "fresh", "old");
+  assert.equal(await fileSessionStore.load("old"), null);
+  assert.equal(await fileSessionStore.load("new"), "fresh");
   console.log("shared-session: all assertions passed");
 } finally {
   await mcp?.close().catch(() => {});

@@ -217,11 +217,9 @@ export interface SharedEntry {
 /**
  * A login in WilmAI's shared session file: its Wilma and username, and its v1 label when the app had its password.
  *
- * The file keeps a login's session under two labels while the old one is retired, as the CLI does: v2 (the address
- * and username, no password), made by the native side or the bridge, and v1 (the address, username and password;
- * sessionKeyV1), which the app makes while it has the password and keeps with its saved session. The app saves under
- * both, looks under both and takes the newer entry, and removes both when the parent signs the login out. It never
- * reads the CLI's settings: the same labels work however the CLI keeps its password.
+ * Only v2 (address and username) is written. When available, v1 lets the native side
+ * or bridge migrate an older session and remove both labels on sign-out. The app
+ * never needs the CLI's settings or a new keychain read for that.
  */
 export interface SharedLogin {
   baseUrl: string;

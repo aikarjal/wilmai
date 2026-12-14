@@ -6,6 +6,15 @@ machines (both at the end). The plan below was approved on 8 November 2026;
 where an older section disagrees with it, the plan wins. Covers wilma-cli,
 wilma-client and WilmAI Home.
 
+## Rollout status (14 December 2026)
+
+Stage 1 shipped with CLI 2.5.0 and Home 0.4.0. **Stage 2 is implemented
+and unreleased.** The CLI, MCP server, Claude Desktop extension and Home
+now write only v2. Stage 3 will remove the v1 lookup in a later release.
+The November plan below records the original rollout. See
+[the compatibility table](#machine-4-the-session-file-key-shared-between-programs)
+for current behavior.
+
 ## Why, and what stays
 
 The CLI keeps saved logins in `~/.config/wilmai/config.json`: the password
@@ -619,16 +628,26 @@ stateDiagram-v2
 
 ### Machine 4: the session-file key (shared between programs)
 
-With the label overlap the key no longer depends on another program's state.
+The MCP server and Claude Desktop extension use the CLI's session store.
 
 | Login | Saved under | Looked up under |
 | --- | --- | --- |
-| CLI file and environment logins (2.5.0) | v1 and v2 | v2 and v1, the newer wins |
-| CLI keychain logins | v2 | v2 (and v1 once, when moving a login an older program used) |
-| Home 0.4.0 | v1 and v2 | v2 and v1, the newer wins |
+| Stage 2 CLI file and environment logins, Home | v2 | v2 and matching v1 |
+| CLI keychain logins | v2 | v2, with a v1 check when moving a login |
+| Stage 1 CLI 2.5.0 file and environment logins, Home 0.4.0 | v1 and v2 | v2 and v1 |
 | CLI 2.4.0 and older, Home 0.3.1 and older | v1 | v1 |
 
-Later releases stop saving v1, then stop looking it up.
+Stage 2 keeps the newest unexpired entry under v2, preserving its original
+timestamp and owner. A tie goes to v2. Lookup and save remove the matching
+v1 entry. Sign-out removes both known labels. Home also migrates v1 labels
+stored in its own database at startup, including linked accounts.
+
+File and environment logins can derive v1 from the supplied password.
+Home uses an available password or a previously stored label. CLI keychain
+logins continue to look up v2 without unlocking the keychain. Labels for
+unknown passwords cannot be identified and expire with their sessions.
+Older programs can still write v1. A v1-only program cannot resume a
+v2-only session, so update it before sharing sessions with stage 2.
 
 ## Implementation notes (8 November 2026)
 

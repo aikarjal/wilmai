@@ -1,4 +1,4 @@
-import "./shim.ts";
+import { setNow } from "./shim.ts";
 import "fake-indexeddb/auto";
 import test from "node:test";
 import assert from "node:assert/strict";
@@ -7,7 +7,7 @@ import { accountKey, accountScope, accountStorageKey, activateAccount, flushPers
 import { leaveDemo, resetApp, resume, signInDemo, signOut } from "../src/data/engine.ts";
 import { DEFAULT_SETTINGS, emptySnapshot, type AccountInfo, type LunaRecord } from "../src/data/model.ts";
 import { overrideBridge } from "../src/wilma/transport.ts";
-import { loadCases, snapshotOf } from "./lib.ts";
+import { at, loadCases, snapshotOf } from "./lib.ts";
 import { lunaBacklog, runLuna } from "../src/luna/events.ts";
 import { runJev, jevBacklog } from "../src/jev/runner.ts";
 
@@ -18,6 +18,7 @@ const record: LunaRecord = { v: "test", hash: "cached", at: 1, model: "test", ac
 function installAccount(account = own) {
   activateAccount(account);
   const fixture = loadCases(new URL("./cases", import.meta.url).pathname).find((c) => c.id === "relative-tomorrow")!;
+  setNow(at(fixture.today).getTime()); // Keep the message within the decision reader’s lookback window.
   const snapshot = snapshotOf(fixture);
   snapshot.account = account;
   setState({ snapshot, phase: "ready" });

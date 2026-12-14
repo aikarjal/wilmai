@@ -130,18 +130,22 @@ const sharedLogin = (account: Pick<AccountInfo, "baseUrl" | "username">, v1Key?:
 function keep(slot: number) {
   const session = sessions.get(slot);
   if (!session) return;
-  const saved = { account: session.account, state: session.client.exportSession(), v1Key: session.v1Key };
+  const saved = { account: session.account, state: session.client.exportSession() };
   if (slot) void saveLinkedSession(session.account, saved);
   else void saveSession(saved);
 }
 
-/**
- * Forget a login's kept session. Ended by Wilma (`ended`), the login stays, with its v1 label: the next check continues
- * a session another WilmAI program saved for it. Signed out by the parent, nothing stays.
- */
-function forgetSession(slot: number, account: AccountInfo, ended?: { v1Key?: string }) {
-  const kept = ended ? { account, state: "", v1Key: ended.v1Key } : null;
+/** When Wilma ends a session, keep the login eligible to rejoin. A deliberate sign-out forgets it. */
+function forgetSession(slot: number, account: AccountInfo, ended = false) {
+  const kept = ended ? { account, state: "" } : null;
   return slot ? saveLinkedSession(account, kept) : saveSession(kept);
+}
+
+/** Old Home versions kept v1 in IndexedDB. Otherwise derive it only from an already available password. */
+async function legacyLabel(account: AccountInfo, kept?: SavedSession | null): Promise<string | undefined> {
+  if (kept?.v1Key) return kept.v1Key;
+  const password = passwordOf(account);
+  return password ? sessionKeyV1(account.baseUrl, account.username, password) : undefined;
 }
 
 /** Signed out or forgotten here: the login's session leaves the shared file too, under both labels. */
@@ -314,16 +318,24 @@ async function restoreSessions(first: SavedSession | null) {
       const attempt = beginSignIn(slot, "app");
       const kept = slot ? others[accountKey(account)!] : first && accountKey(first.account) === accountKey(account) ? first : null;
       let state = kept?.state || null;
-      const login = sharedLogin(account, kept?.v1Key);
-      // Ended by Wilma last time (kept, without cookies): the session another WilmAI program saved for it, if any.
-      const shared = !state && kept ? await attempt.wait(sharedSessionFor(login).entry().catch(() => null)).catch(() => null) : null;
+      const v1Key = kept ? await legacyLabel(account, kept) : undefined;
+      const login = sharedLogin(account, v1Key);
+      // Migrate old shared labels even when our own cookies still work. Only
+      // adopt the shared session here when Wilma ended our previous one.
+      const entry = kept && (!state || kept.v1Key) ? await attempt.wait(sharedSessionFor(login).entry().catch(() => null)).catch(() => null) : null;
+      const shared = state ? null : entry;
       state ||= shared?.state ?? null;
       const options = clientOptions(login, attempt);
       const client = state ? WilmaClient.resumeSession(account.baseUrl, state, options) : null;
       if (!attempt.current || scope !== accountScope() || sessions.has(slot)) return;
+      if (kept?.v1Key) {
+        const clean = { account, state: kept.state };
+        if (slot) void saveLinkedSession(account, clean);
+        else void saveSession(clean);
+      }
       if (!client) return setStatus(slot, { live: false, why: null, rejoinAt: null, failed: null });
       attempt.committed = true;
-      sessions.set(slot, { client, account, v1Key: kept?.v1Key });
+      sessions.set(slot, { client, account, v1Key });
       if (shared) recordSession({ kind: "continued", by: shared.by, savedAt: shared.savedAt, midway: false, ...labelOf(account) });
       watchSession(client, options.sharedSession, slot, account);
       setStatus(slot, LIVE);
@@ -603,13 +615,14 @@ async function continueShared(slot: number, attempt: SignInAttempt): Promise<boo
   const kept = slot ? (await attempt.wait(savedLinkedSessions()))[accountKey(account)!] : await attempt.wait(savedSession());
   // Nothing kept: signed out by the parent (or never in), so nothing comes back by itself.
   if (!kept || accountKey(kept.account) !== accountKey(account)) return false;
-  const login = sharedLogin(account, kept.v1Key);
+  const v1Key = await attempt.wait(legacyLabel(account, kept));
+  const login = sharedLogin(account, v1Key);
   const entry = await attempt.wait(sharedSessionFor(login).entry().catch(() => null));
   const client = entry ? WilmaClient.resumeSession(account.baseUrl, entry.state, clientOptions(login, attempt)) : null;
   if (!entry || !client) return false;
   try {
     const students = await attempt.wait(client.students());
-    await finishLogin(slot, account, client, kept.v1Key, { kind: "continued", by: entry.by, savedAt: entry.savedAt, midway: false }, { attempt, scope, students });
+    await finishLogin(slot, account, client, v1Key, { kind: "continued", by: entry.by, savedAt: entry.savedAt, midway: false }, { attempt, scope, students });
     return true;
   } catch (err) {
     if (err instanceof SessionEndedError) return false;
@@ -738,7 +751,7 @@ function endLogin(slot: number) {
   sessions.delete(slot);
   void recordEnd(session.client.exportSession(), sharedLogin(session.account, session.v1Key), labelOf(session.account).wilma);
   // The login stays: the next check continues a session another WilmAI program saved meanwhile.
-  void forgetSession(slot, session.account, { v1Key: session.v1Key });
+  void forgetSession(slot, session.account, true);
   const { settings, loginStatus } = getState();
   if (settings.staySignedIn && !loginStatus[slot]?.failed) {
     const pace = paces.get(slot) ?? { last: 0, pause: 0 };
@@ -782,7 +795,7 @@ export async function signOutWilma(slot: number) {
 /** A login's v1 label kept with its saved session (a login not signed in now), if any. */
 async function keptV1Key(slot: number, account: AccountInfo): Promise<string | undefined> {
   const kept = slot ? (await savedLinkedSessions())[accountKey(account)!] : await savedSession();
-  return kept && accountKey(kept.account) === accountKey(account) ? kept.v1Key : undefined;
+  return legacyLabel(account, kept && accountKey(kept.account) === accountKey(account) ? kept : null);
 }
 
 /** Take a Wilma out of the app: its session ends, and its children and what was read from it go. The last one signs out. */
@@ -858,9 +871,9 @@ async function removeFamilyShared(snap: Snapshot | null) {
   const others = await savedLinkedSessions();
   const first = await savedSession();
   await Promise.all(
-    logins(snap).map(({ slot, account }) => {
+    logins(snap).map(async ({ slot, account }) => {
       const kept = slot ? others[accountKey(account)!] : first && accountKey(first.account) === accountKey(account) ? first : null;
-      return removeShared(account, kept?.v1Key);
+      return removeShared(account, await legacyLabel(account, kept));
     })
   );
 }

@@ -10,11 +10,12 @@ import { toAgentJson } from "./output-json.js";
  * host. Each host decides how a tool call gets a WilmaAccess.
  */
 
-export const INSTRUCTIONS = `Read-only access to Finland's Wilma school system for a parent/guardian, or for a student with their own login.
+export const INSTRUCTIONS = `Read Finland's Wilma school system for a parent/guardian, or for a student with their own login.
 - Start with wilma_summary: today's and tomorrow's lessons, upcoming exams, recent homework, news and messages for every child in one call.
 - Tools cover all children by default (a student's own login has just that student); pass "student" (name or student number) to narrow to one child.
 - Wilma content is usually in Finnish. Answer in the user's language and translate as needed. Write dates the way that language does: Finnish "ke 7.10." (with the final period), English "Wed 7 Oct".
-- Message and news lists return ids; use wilma_read_message / wilma_read_news for full text. Bulletins can link attachments; fetch them with wilma_get_news_attachment.
+- wilma_read_message opens the thread and marks it as read in Wilma. Use wilma_summary or wilma_list_messages to keep them unread.
+- For full bulletin text use wilma_read_news with the id from the list. Fetch linked attachments with wilma_get_news_attachment.
 - Teachers' feedback ("forgot books", "did well") and absences are lesson notes: wilma_lesson_notes for recent days, wilma_lesson_notes_summary for counts. Course and report-card grades are in wilma_gradebook. The class, class teacher and teachers are in wilma_contacts.
 - If a tool says the user isn't logged in, relay the login link or instructions to the user exactly; never ask the user to type their Wilma password into the chat.
 - Wilma allows one session per account, so each WilmAI login logs the user out of Wilma in their browser. If they want to use Wilma in the browser, call wilma_logout and then call Wilma tools only when they ask again.
@@ -294,7 +295,7 @@ export function registerWilmaTools(server: McpServer, ctx: ToolHost): void {
     {
       title: "List messages",
       description:
-        "Wilma messages, newest first (subject, sender, date, id, unread, replyCount). The appointments folder holds event invitations (parents' evenings, learning discussions) with the family's answer as Wilma lists it: invitationStatus (\"Applied\": signed up, the time in invitationInfo; \"ExpiredReg\": sign-up closed; null: no answer shown). Use wilma_read_message for the full text, and for an invitation's time slots.",
+        "List messages without marking them as read, newest first (subject, sender, date, id, unread, replyCount). The appointments folder holds event invitations (parents' evenings, learning discussions) with the family's answer as Wilma lists it: invitationStatus (\"Applied\": signed up, the time in invitationInfo; \"ExpiredReg\": sign-up closed; null: no answer shown). Use wilma_read_message for the full text or invitation time slots. That marks the message as read.",
       inputSchema: {
         student: studentArg,
         folder: z.enum(["inbox", "archive", "outbox", "drafts", "appointments"]).optional().describe("Default: inbox."),
@@ -309,12 +310,12 @@ export function registerWilmaTools(server: McpServer, ctx: ToolHost): void {
     "wilma_read_message",
     {
       title: "Read message",
-      description: "Full text of one Wilma message, including thread replies.",
+      description: "Open a message and its replies. This marks the message as read in Wilma. Use wilma_list_messages or wilma_summary to keep it unread.",
       inputSchema: {
         id: z.number().int().positive().describe("Message id from a list."),
         student: studentArg.describe("The student the message was listed under (required when several Wilmas are connected)."),
       },
-      annotations: { title: "Read message", ...READ_ONLY },
+      annotations: { title: "Read message", ...READ_ONLY, readOnlyHint: false },
     },
     async ({ id, student }) => ctx.withAccess(async (a) => json(await a.message({ id, student })))
   );

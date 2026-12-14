@@ -2,7 +2,7 @@
  * WilmAI Home's own secrets in the keychain (data/store.ts, src-tauri/src/lib.rs), against a fake keychain: the first
  * start of 0.4.0 moves the passwords and the OpenAI key out of localStorage; a keychain that fails leaves them there
  * and the next start tries again; Reset app deletes the entry and Sign out keeps it. Then WilmAI's shared session file
- * (bridge/core.ts, as the native side): both labels, the newer read, and nothing read from the CLI's settings.
+ * (bridge/core.ts, as the native side): v2 writes, migration of the newer session, and nothing read from the CLI's settings.
  */
 import "./shim.ts";
 import "fake-indexeddb/auto";
@@ -259,7 +259,7 @@ test("session labels like the CLI's", async () => {
   assert.throws(() => sessionKeysOf({ baseUrl: "https://example.inschool.fi", username: "Matti.M", v1Key: "../x" }));
 });
 
-test("the shared session file: saved under both labels, the newer read, both removed, the CLI's settings never read", { skip: !cliBuilt && "build the CLI first (its session store)" }, async () => {
+test("the shared session file: saved only under v2, the newer read, both removed, the CLI's settings never read", { skip: !cliBuilt && "build the CLI first (its session store)" }, async () => {
   const dir = mkdtempSync(join(tmpdir(), "wilmai-home-sessions-"));
   const previous = process.env.WILMAI_CONFIG_PATH;
   process.env.WILMAI_CONFIG_PATH = join(dir, "config.json");
@@ -274,17 +274,23 @@ test("the shared session file: saved under both labels, the newer read, both rem
     const file = () => JSON.parse(readFileSync(join(dir, "wilmai-sessions.json"), "utf8")) as Record<string, { state: string; savedAt: number; by: string }>;
 
     await sharedSessionSet(repo, login, '{"Wilma2SID":"home"}');
-    assert.deepEqual(Object.keys(file()).sort(), [v1, v2].sort(), "under both");
+    assert.deepEqual(Object.keys(file()), [v2], "v2 only");
     assert.equal(file()[v2].by, "home");
 
     // An older program saved a newer one under v1; a keychain login of the CLI's, under v2 only.
     const now = Date.now();
     writeFileSync(join(dir, "wilmai-sessions.json"), JSON.stringify({ [v2]: { state: "v2", savedAt: now - 5000, by: "cli" }, [v1]: { state: "v1", savedAt: now - 1000, by: "mcp" } }));
     assert.deepEqual(await sharedSessionGet(repo, login), { state: "v1", savedAt: now - 1000, by: "mcp" }, "the newer wins");
+    assert.deepEqual(file(), { [v2]: { state: "v1", savedAt: now - 1000, by: "mcp" } }, "preserve age and owner on promotion");
     writeFileSync(join(dir, "wilmai-sessions.json"), JSON.stringify({ [v2]: { state: "v2", savedAt: now - 1000, by: "cli" }, [v1]: { state: "v1", savedAt: now - 5000, by: "mcp" } }));
     assert.equal((await sharedSessionGet(repo, login)).state, "v2");
+    assert.deepEqual(Object.keys(file()), [v2], "stale v1 removed");
     assert.equal((await sharedSessionGet(repo, { baseUrl: base, username: "matti.m" })).state, "v2", "no password needed for v2");
 
+    writeFileSync(join(dir, "wilmai-sessions.json"), JSON.stringify({ ...file(), [v1]: file()[v2] }));
+    await sharedSessionSet(repo, login, '{"Wilma2SID":"fresh"}');
+    assert.deepEqual(Object.keys(file()), [v2]);
+    writeFileSync(join(dir, "wilmai-sessions.json"), JSON.stringify({ ...file(), [v1]: file()[v2] }));
     await sharedSessionRemove(repo, login);
     assert.deepEqual(file(), {}, "both gone");
     assert.equal(readFileSync(join(dir, "config.json"), "utf8"), "{ not the CLI's settings", "the settings untouched");

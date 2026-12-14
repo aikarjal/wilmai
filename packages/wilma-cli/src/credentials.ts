@@ -28,7 +28,7 @@ import {
   writeLoginSecrets,
   type LoginSecrets,
 } from "./secret-store.js";
-import { fileLoginKeys, keychainLoginKeys, type SessionKeys } from "./session-keys.js";
+import { keychainLoginKeys, passwordLoginKeys, type SessionKeys } from "./session-keys.js";
 import { generateTOTP, parseTotpSecret, TOTP_PERIOD_MS, totpCounter } from "./totp.js";
 import { normalizeTenantUrl, resolveTenant } from "./tenant-search.js";
 
@@ -51,7 +51,7 @@ export interface ActiveAccount {
   secrets?: () => Promise<LoginSecrets>;
   /** Whether an authenticator key is saved (for `secrets` logins, without reading it). */
   hasTotp?: boolean;
-  /** Where its session is saved and pooled (v1 for file and environment logins, v2 for keychain logins). */
+  /** Where its session is saved and pooled. */
   keys: SessionKeys;
   /** Present when the account comes from the saved config. */
   stored?: StoredProfile;
@@ -159,7 +159,7 @@ export function accountFor(stored: StoredProfile): ActiveAccount {
     profile: { ...profile, password },
     totpSecret,
     hasTotp: Boolean(totpSecret),
-    keys: fileLoginKeys(stored.tenantUrl, stored.username, password),
+    keys: passwordLoginKeys(stored.tenantUrl, stored.username, password),
   };
 }
 
@@ -182,7 +182,7 @@ export async function resolveAccount(
       profile: { baseUrl: tenant.url, username, password },
       totpSecret: env[ENV_VARS.totpSecret] || undefined,
       hasTotp: Boolean(env[ENV_VARS.totpSecret]),
-      keys: fileLoginKeys(tenant.url, username, password),
+      keys: passwordLoginKeys(tenant.url, username, password),
       source: "env",
     };
   }
