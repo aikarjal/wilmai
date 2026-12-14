@@ -1,0 +1,467 @@
+#!/usr/bin/env python3
+"""Manage one private WilmAI relay. This tool runs on the Docker host."""
+import argparse
+import fcntl
+import hashlib
+import json
+from contextlib import redirect_stdout
+import ipaddress
+import os
+from pathlib import Path
+import re
+import secrets
+import shlex
+import socket
+import ssl
+import subprocess
+import sys
+import tempfile
+import time
+
+ROOT = Path(__file__).resolve().parent
+DATA = ROOT / "secrets"
+REGISTRY = DATA / "tokens"
+ENV = ROOT / ".env"
+LE = Path("/etc/letsencrypt")
+LABEL = r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?"
+NAME = r"[A-Za-z0-9][A-Za-z0-9_-]{0,39}"
+COMPOSE = ["docker", "compose", "--project-directory", str(ROOT)]
+CERT = DATA / "fullchain.pem"
+KEY = DATA / "privkey.pem"
+
+
+def require(condition, message):
+    if not condition:
+        raise SystemExit(message)
+
+
+def write(path, data):
+    # Rename within the bind-mounted directory so a reader sees one complete file.
+    with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as tmp:
+        try:
+            tmp.write(data)
+            tmp.flush()
+            if path.parent == DATA:
+                os.fchown(tmp.fileno(), -1, DATA.stat().st_gid)
+                os.fchmod(tmp.fileno(), 0o440)
+            tmp.close()
+            os.replace(tmp.name, path)
+        finally:
+            Path(tmp.name).unlink(missing_ok=True)
+
+
+def config():
+    if not ENV.exists():
+        return {}
+    return dict(line.split("=", 1) for line in ENV.read_text().splitlines()
+                if line and not line.startswith("#"))
+
+
+def registry():
+    require(REGISTRY.exists(), "Run setup first to initialize or upgrade the relay.")
+    records = {}
+    for line in REGISTRY.read_text().splitlines():
+        require(re.fullmatch(NAME + " [0-9a-f]{64}", line), "Invalid token registry.")
+        name, digest = line.split()
+        require(name not in records, "Duplicate token label.")
+        records[name] = digest
+    return records
+
+
+def save(records):
+    write(REGISTRY, "".join(f"{n} {h}\n" for n, h in sorted(records.items())).encode())
+
+
+def initialize():
+    if REGISTRY.exists():
+        return registry()
+    records = {}
+    legacy = DATA / "token"
+    if legacy.exists():
+        value = legacy.read_text().strip()
+        require(re.fullmatch("[0-9a-fA-F]{64}", value), "Invalid legacy token.")
+        records["legacy"] = hashlib.sha256(value.encode()).hexdigest()
+    save(records)
+    return records
+
+
+def token(action, name=None):
+    records = registry()
+    if action == "list":
+        print("\n".join(sorted(records)) or "No active tokens.")
+        return
+    require(name and re.fullmatch(NAME, name), "Use a short agent name such as muse or instinct.")
+    if action == "create":
+        require(name not in records, "Already exists. Use token rotate to replace it.")
+    else:
+        require(name in records, "No such agent. Run token list.")
+    if action == "revoke":
+        del records[name]
+        save(records)
+        print(f"Revoked {name}. Existing tunnels may stay open for up to ten minutes.")
+        return
+    value = secrets.token_hex(32)
+    records[name] = hashlib.sha256(value.encode()).hexdigest()
+    save(records)
+    print(f"Save {name}'s settings now in its secret store. The token is shown only once.", file=sys.stderr)
+    domain = config().get("WILMAI_PROXY_HOST")
+    if domain:
+        print(f"WILMAI_PROXY=https://{domain}")
+    else:
+        print("Set WILMAI_PROXY to the HTTPS origin matching your certificate.", file=sys.stderr)
+    print(f"WILMAI_PROXY_TOKEN={value}")
+
+
+def install_certificate(cert, key, domain):
+    # Validate the pair before changing either live file.
+    context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    context.load_cert_chain(cert, key, password="")
+    subprocess.run(["openssl", "x509", "-in", cert, "-noout", "-checkend", "0"], check=True, stdout=subprocess.DEVNULL)
+    if domain:
+        # OpenSSL 3 may exit successfully even on a hostname mismatch.
+        result = subprocess.run(["openssl", "x509", "-in", cert, "-noout", "-checkhost", domain],
+                                capture_output=True, text=True)
+        require(result.returncode == 0 and "does match certificate" in result.stdout,
+                "The certificate does not cover this hostname.")
+    chain, private = cert.read_bytes(), key.read_bytes()
+    if CERT.exists() and KEY.exists() and CERT.read_bytes() == chain and KEY.read_bytes() == private:
+        return False
+    write(KEY, private)
+    write(CERT, chain)
+    return True
+
+
+def health(bind, domain, port=443, probe=None):
+    # An unauthenticated CONNECT must be refused before any upstream lookup.
+    ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+    ctx.load_verify_locations(cafile=str(CERT))
+    # With operator-provided PEMs there may be no DNS name. Pin the exact
+    # installed leaf even in this local readiness check.
+    ctx.check_hostname = bool(domain)
+    end = "-----END CERTIFICATE-----"
+    leaf = ssl.PEM_cert_to_DER_cert(CERT.read_text().split(end)[0] + end)
+    ctx.verify_flags |= ssl.VERIFY_X509_PARTIAL_CHAIN
+    for attempt in range(10):
+        try:
+            with socket.create_connection((bind, port), timeout=3) as sock:
+                with ctx.wrap_socket(sock, server_hostname=domain or None) as conn:
+                    require(conn.getpeercert(binary_form=True) == leaf, "Unexpected relay certificate.")
+                    auth = f"Proxy-Authorization: Bearer {probe}\r\n" if probe else ""
+                    request = f"CONNECT check.invalid:443 HTTP/1.1\r\nHost: check.invalid:443\r\n{auth}\r\n"
+                    conn.sendall(request.encode())
+                    with conn.makefile("rb") as stream:
+                        status = stream.readline(128)
+                    if not status:
+                        raise ConnectionError("Relay closed before sending its response.")
+                    if probe:
+                        # Some container bind mounts briefly serve the previous registry.
+                        if status.startswith(b"HTTP/1.1 407 ") and attempt < 9:
+                            time.sleep(0.25)
+                            continue
+                        require(status.startswith(b"HTTP/1.1 403 "), "Update the relay image for named token support.")
+                        return
+                    require(status.startswith(b"HTTP/1.1 407 "), "Relay did not require a token.")
+                    print("TLS and authentication check passed. Certificate expires", conn.getpeercert()["notAfter"])
+                    return
+        except OSError:
+            if attempt == 9:
+                raise
+            time.sleep(0.5)
+
+
+def renew():
+    cfg = config()
+    domain = cfg.get("WILMAI_PROXY_HOST")
+    lineage = os.environ.get("RENEWED_LINEAGE")
+    # Ignore all other certificates managed by this host.
+    if cfg.get("WILMAI_TLS_MODE") == "manual" or not domain or not lineage or Path(lineage) != LE / "live" / domain:
+        return
+    previous = CERT.read_bytes(), KEY.read_bytes()
+    install_certificate(Path(lineage) / CERT.name, Path(lineage) / KEY.name, domain)
+    try:
+        subprocess.run(COMPOSE + ["restart", "proxy"], check=True)
+        health(cfg["WILMAI_BIND_IP"], domain)
+    except (Exception, SystemExit):
+        write(CERT, previous[0])
+        write(KEY, previous[1])
+        subprocess.run(COMPOSE + ["restart", "proxy"], check=True)
+        raise
+
+
+def check_install_path():
+    for path in (ROOT / "proxyctl", ROOT / "prerequisites.py", ROOT / "compose.yaml", ROOT, *ROOT.parents):
+        st = path.stat()
+        require(st.st_uid == 0 and not st.st_mode & 0o022,
+                f"Automatic renewal needs a root-controlled installation. Check {path}.")
+
+
+def prepare_data():
+    DATA.mkdir(exist_ok=True)
+    os.chown(DATA, 0, 65532)
+    DATA.chmod(0o750)
+
+
+def setup_options(parser):
+    parser.add_argument("settings", nargs="*", help="Legacy form: TENANT IP FULLCHAIN KEY")
+    parser.add_argument("--non-interactive", action="store_true", help="Never prompt. Write a JSON summary to stdout.")
+    parser.add_argument("--install-deps", action="store_true", help="Install missing Ubuntu packages and enable services")
+    parser.add_argument("--tenant", help="Exactly one school.inschool.fi hostname")
+    parser.add_argument("--bind", help="Local IPv4, defaults to 127.0.0.1 on a new install")
+    parser.add_argument("--domain", help="Proxy DNS name for HTTPS")
+    parser.add_argument("--email", help="Contact for a Certbot account")
+    parser.add_argument("--agree-tos", action="store_true", help="Accept the ACME subscriber agreement")
+    parser.add_argument("--fullchain", type=Path, help="Use an existing certificate instead of Certbot")
+    parser.add_argument("--key", type=Path, help="Unencrypted private key paired with --fullchain")
+    parser.add_argument("--agent", action="append", default=[], metavar="NAME", help="Create a missing token, repeatable")
+    parser.add_argument("--credentials-dir", type=Path, help="Private output directory for new agent .env files")
+
+
+def check_output_dir(directory, names):
+    require(directory.is_absolute() and not directory.is_symlink(),
+            "Use an absolute, private directory for --credentials-dir.")
+    resolved = directory.resolve()
+    require(not resolved.is_relative_to(ROOT), "Keep agent secrets outside the relay installation.")
+    if directory.exists():
+        st = directory.stat()
+        require(directory.is_dir() and st.st_uid == os.geteuid() and st.st_mode & 0o077 == 0,
+                "Credentials directory must be owned by the installer and private (0700).")
+    for name in names:
+        require(not os.path.lexists(directory / f"{name}.env"), f"Refusing to overwrite {name}.env.")
+
+
+def create_files(names, directory, domain, records):
+    # Write credentials before activating them. Never put secrets in logs or JSON.
+    if not names:
+        return
+    directory.mkdir(mode=0o700, exist_ok=True, parents=True)
+    check_output_dir(directory, names)
+    for name in names:
+        value = secrets.token_hex(32)
+        path = directory / f"{name}.env"
+        with path.open("x") as fp:
+            try:
+                os.fchmod(fp.fileno(), 0o600)
+                if domain:
+                    fp.write(f"WILMAI_PROXY=https://{domain}\n")
+                fp.write(f"WILMAI_PROXY_TOKEN={value}\n")
+                fp.flush()
+                os.fsync(fp.fileno())
+                records[name] = hashlib.sha256(value.encode()).hexdigest()
+                save(records)
+            except Exception:
+                path.unlink()
+                raise
+
+
+def require_root():
+    require(os.geteuid() == 0, "Run setup as root on the Linux Docker host.")
+
+
+def setup(args):
+    from prerequisites import check_network, prepare
+
+    require_root()
+    cfg = config()
+    auto = args.non_interactive
+    guided = not auto and not args.settings
+    if args.settings:
+        require(len(args.settings) == 4 and not any((args.tenant, args.bind, args.domain, args.fullchain, args.key)),
+                "Use either TENANT IP FULLCHAIN KEY or named options.")
+        args.tenant, args.bind, chain, key = args.settings
+        args.fullchain, args.key = Path(chain), Path(key)
+    require(bool(args.fullchain) == bool(args.key), "Supply both --fullchain and --key.")
+    cert, key = args.fullchain, args.key
+    managed = not cert
+    tenant, domain, bind = args.tenant, args.domain or "", args.bind
+    if guided:
+        tenant = tenant or prompt("School hostname", cfg.get("WILMAI_TENANT_HOST"))
+        if managed:
+            domain = domain or prompt("Proxy DNS name for automatic HTTPS", cfg.get("WILMAI_PROXY_HOST"))
+        bind = bind or prompt("Local IPv4 for trusted clients", cfg.get("WILMAI_BIND_IP", "127.0.0.1"))
+    bind = bind or "127.0.0.1"
+    require(tenant and re.fullmatch(LABEL + r"\.inschool\.fi", tenant), "Supply --tenant school.inschool.fi.")
+    require(len(set(args.agent)) == len(args.agent) and all(re.fullmatch(NAME, n) for n in args.agent),
+            "Use unique short agent names.")
+    require(not auto or not args.agent or args.credentials_dir,
+            "Use --credentials-dir with --agent in non-interactive mode.")
+    require(not args.credentials_dir or args.agent, "Specify at least one --agent.")
+    existing = registry() if REGISTRY.exists() else {}
+    new = [name for name in args.agent if name not in existing]
+    if args.credentials_dir:
+        check_output_dir(args.credentials_dir, new)
+        require(not new or domain, "Supply --domain for the agent HTTPS endpoint, including with existing PEMs.")
+    if managed or domain:
+        require(len(domain) <= 253 and re.fullmatch(rf"(?:{LABEL}\.)+[a-z]{{2,63}}", domain),
+                "Supply --domain with a DNS name such as relay.example.org.")
+    if managed:
+        if auto:
+            require(args.agree_tos and re.fullmatch(r"[^@\s]+@[^@\s]+", args.email or ""),
+                    "Automatic HTTPS requires --email and explicit --agree-tos in non-interactive mode.")
+        check_install_path()
+    else:
+        require(not args.agree_tos and not args.email, "ACME options cannot be used with existing certificates.")
+        require(cert.is_file() and key.is_file(), "Certificate or private key file missing.")
+        ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER).load_cert_chain(cert, key, password="")
+    addr = ipaddress.IPv4Address(bind)
+    require(not (addr.is_unspecified or addr.is_multicast or addr.is_reserved), "Choose one local IPv4.")
+    check_network(bind, domain if managed else "", cfg.get("WILMAI_BIND_IP") == bind)
+    print(f"Only {tenant} will be allowed. The relay will listen on {bind}:443.")
+    if addr.is_loopback:
+        print("Loopback only. Agents on other machines cannot reach this address directly.")
+    if managed:
+        print("Certbot requires DNS and inbound TCP 80 for issuance and renewal.")
+    print("Keep SSH restricted. Review TCP 443 access and token holders before exposing HTTPS. Setup does not change firewall rules.")
+    if guided:
+        require(input("Continue with setup? [y/N] ").strip().lower() in ("y", "yes"), "Cancelled.")
+
+    def run(command, **kwargs):
+        if auto:
+            kwargs.update(stdin=subprocess.DEVNULL, stdout=2)
+        subprocess.run(command, check=True, **kwargs)
+
+    prepare(managed, args.install_deps, guided, run)
+    if managed:
+        hook = LE / "renewal-hooks" / "deploy" / f"wilmai-{domain}"
+        command = shlex.join([str(ROOT / "proxyctl"), "renew-hook"])
+        script = f"#!/bin/sh\nexec {command}\n".encode()
+        require(not hook.exists() or hook.read_bytes() == script, "A different renewal hook exists for this domain.")
+        command = ["certbot", "certonly", "--standalone", "--keep-until-expiring",
+                   "--cert-name", domain, "-d", domain, "--no-directory-hooks"]
+        if auto:
+            command.append("--non-interactive")
+        if args.email:
+            command.extend(["--email", args.email])
+        if args.agree_tos:
+            command.append("--agree-tos")
+        run(command)
+        folder = LE / "live" / domain
+        cert, key = folder / CERT.name, folder / KEY.name
+    prepare_data()
+    changed = install_certificate(cert, key, domain)
+    records = initialize()
+    settings = f"WILMAI_TENANT_HOST={tenant}\nWILMAI_BIND_IP={bind}\nWILMAI_PROXY_HOST={domain}\nWILMAI_TLS_MODE={'certbot' if managed else 'manual'}\n"
+    write(ENV, settings.encode())
+    run(COMPOSE + ["up", "-d", "--build"] + (["--force-recreate"] if changed else []))
+    health(bind, domain)
+    # Verify the running image understands named tokens before retiring the legacy file.
+    probe = secrets.token_hex(32)
+    save({**records, "probe-" + secrets.token_hex(8): hashlib.sha256(probe.encode()).hexdigest()})
+    try:
+        health(bind, domain, probe=probe)
+    finally:
+        save(records)
+    if managed:
+        hook.parent.mkdir(parents=True, exist_ok=True)
+        write(hook, script)
+        hook.chmod(0o700)
+        print("Certbot renewal hook installed. Keep this directory in place.")
+    (DATA / "token").unlink(missing_ok=True)
+    if "legacy" in records:
+        print("Existing token preserved as legacy. Revoke it after migrating clients.")
+    new = [n for n in new if n not in records]
+    if args.credentials_dir:
+        create_files(new, args.credentials_dir, domain, records)
+    elif args.agent:
+        for name in new:
+            print(f"# {name}")
+            token("create", name)
+    elif not records and guided:
+        names = input("Agent names separated by spaces (e.g. muse instinct), or Enter to skip: ").split() if domain else []
+        if names:
+            require(len(set(names)) == len(names) and all(re.fullmatch(NAME, n) for n in names),
+                    "Use unique short names. Run proxyctl token create NAME.")
+            for name in names:
+                print(f"\n# {name}", flush=True)
+                token("create", name)
+        else:
+            print("All connections denied until you run sudo ./proxyctl token create NAME.")
+
+
+    return {"tenant": tenant, "bind": bind, "domain": domain or None,
+            "tls": "certbot" if managed else "manual", "created": new, "agents": sorted(registry())}
+
+
+def prompt(label, default=None):
+    answer = input(label + (f" [{default}]" if default else "") + ": ").strip()
+    return answer or default or ""
+
+
+def menu():
+    print("WilmAI private proxy")
+    print("  1  Check the relay and list agents")
+    print("  2  Add an agent")
+    print("  3  Replace an agent's token")
+    print("  4  Revoke an agent's access")
+    print("  5  Run HTTPS setup again")
+    choice = input("Choose 1–5, or Enter to exit: ").strip()
+    if not choice:
+        raise SystemExit(0)
+    if choice == "1":
+        return ["status"]
+    if choice == "5":
+        return ["setup"]
+    action = {"2": "create", "3": "rotate", "4": "revoke"}.get(choice)
+    require(action, "Choose a number from 1 to 5.")
+    if action != "create":
+        print("Active agents")
+        token("list")
+    name = prompt("Agent name")
+    if action != "create":
+        require(input(f"This will invalidate the current token for {name}. Continue? [y/N] ").lower()
+                in ("y", "yes"), "Cancelled.")
+    return ["token", action, name]
+
+
+def main():
+    os.umask(0o077)
+    for var in ("WILMAI_TENANT_HOST", "WILMAI_BIND_IP", "WILMAI_PROXY_HOST"):
+        os.environ.pop(var, None)
+    parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
+    commands = parser.add_subparsers(dest="command")
+    setup_options(commands.add_parser("setup", help="Install or update the relay", allow_abbrev=False))
+    commands.add_parser("status", help="Check TLS, authentication and active names")
+    commands.add_parser("renew-hook", help="Certbot deploy hook")
+    actions = commands.add_parser("token", help="Manage agent credentials").add_subparsers(dest="action", required=True)
+    for action in ("create", "rotate", "revoke"):
+        actions.add_parser(action).add_argument("name")
+    actions.add_parser("list")
+    args = parser.parse_args()
+    if not args.command:
+        args = parser.parse_args(menu() if REGISTRY.exists() else ["setup"])
+    with (ROOT / ".proxyctl.lock").open("a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        if args.command == "renew-hook":
+            renew()
+        elif args.command == "setup":
+            if args.non_interactive:
+                with redirect_stdout(sys.stderr):
+                    result = setup(args)
+                print(json.dumps(result))
+            else:
+                setup(args)
+        elif args.command == "status":
+            cfg = config()
+            print("School", cfg["WILMAI_TENANT_HOST"])
+            print("Listening on", cfg["WILMAI_BIND_IP"] + ":443")
+            domain = cfg.get("WILMAI_PROXY_HOST")
+            if domain:
+                print(f"WILMAI_PROXY=https://{domain}")
+            if domain and cfg.get("WILMAI_TLS_MODE") != "manual":
+                hook = LE / "renewal-hooks" / "deploy" / f"wilmai-{domain}"
+                active = os.access(hook, os.X_OK) and subprocess.run(
+                    ["systemctl", "is-active", "--quiet", "certbot.timer"]).returncode == 0
+                print("Certbot timer and hook detected." if active else "Warning! Check Certbot renewal.")
+            else:
+                print("Operator-managed certificate. Rerun setup with renewed PEMs before expiry.")
+            print("Active tokens")
+            token("list")
+            health(cfg["WILMAI_BIND_IP"], cfg.get("WILMAI_PROXY_HOST"))
+        else:
+            token(args.action, getattr(args, "name", None))
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except (OSError, ValueError, subprocess.CalledProcessError, EOFError) as error:
+        sys.exit(f"Proxy operation failed. {error}")

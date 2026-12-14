@@ -27,3 +27,9 @@ jobs:
       - run: pnpm --filter @wilm-ai/wilma-client test
       - run: pnpm --filter @wilm-ai/wilma-cli test
       - run: pnpm --filter @wilm-ai/site build
+      - run: cargo test --locked --manifest-path apps/proxy/Cargo.toml
+      - run: pnpm --filter @wilm-ai/wilma-cli test:proxy
+      - if: matrix.node == 22
+        run: |
+          python3 apps/proxy/test-prerequisites.py
+          python3 apps/proxy/test-setup.py

@@ -1,0 +1,13 @@
+[package]
+name = "wilmai-proxy"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+publish = false
+
+[dependencies]
+ring = "0.17"
+httparse = "1"
+subtle = "2"
+tokio = { version = "1", features = ["fs", "io-util", "net", "rt-multi-thread", "macros", "sync", "time"] }
+tokio-rustls = { version = "0.26", default-features = false, features = ["ring", "tls12"] }

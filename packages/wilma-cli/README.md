@@ -151,3 +151,7 @@ In JSON, transport failures have the code `network`, with the underlying `cause`
 - Credentials and TOTP secrets are stored with lightweight obfuscation (not encryption) in a file only your user can read, or in the OS keychain with `wilma config secrets auto` (see Config).
 - Bulletin links are fetched only from public websites (never local or private network addresses), without your Wilma login.
 - Commands cover every child; `--student <number|name>` narrows to one.
+
+## Developer deployments
+
+If Wilma refuses the network before login, stop retrying and check with the school. Where permitted, see the [self-hosted HTTPS proxy guide](https://github.com/aikarjal/wilmai/tree/main/apps/proxy) for opt-in agent and Node deployments. A hosted proxy is planned and currently unavailable.

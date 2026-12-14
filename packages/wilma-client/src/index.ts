@@ -12,5 +12,5 @@ setDefaultTransport(nodeTransport);
 setExternalFetcher(fetchExternalFile);
 
 export * from "./core.js";
-export { nodeTransport } from "./transport-node.js";
+export { nodeTransport, createProxyTransport } from "./transport-node.js";
 export { loadTenantDiscovery, listTenants, searchTenantsByMunicipality, findTenantByUrl } from "./tenants.js";

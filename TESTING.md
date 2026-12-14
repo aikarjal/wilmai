@@ -67,3 +67,18 @@ Run these locally only. No secrets are committed to the repo.
 ### Notes
 - The tests assume at least one student on the account.
 - For the CLI, `wilma students` must return at least one student. The run should need at most one login (commands continue the saved session).
+
+## Private proxy
+
+After building the Node client and CLI, run these checks with stable Rust, Python 3.10+, Docker Compose v2 and OpenSSL 3 or newer available.
+
+```sh
+cargo test --locked --manifest-path apps/proxy/Cargo.toml
+pnpm --filter @wilm-ai/wilma-cli test:proxy
+python3 apps/proxy/test-prerequisites.py
+python3 apps/proxy/test-setup.py
+```
+
+The integration test runs the Rust relay and a fake Wilma HTTPS server on loopback with temporary certificates and credentials. It covers CLI login, MCP session reuse, rejected tokens and destinations, independent TLS verification, authentication timeouts, the eight-tunnel token limit, token isolation and secret redaction. Rust tests check per-IP bursts, cooldowns and expiration without sleeping.
+
+The CLI test also checks rotation, revocation and migration of a single shared credential. The prerequisite test simulates Ubuntu package and service changes. The setup test checks both guided and unattended execution, JSON output, private credential files and repeat runs. It builds a temporary loopback-only Compose project. It uses real TLS and simulated Certbot and systemd calls to test issuance, renewal, hostname rejection and rollback. It never requests a public certificate.

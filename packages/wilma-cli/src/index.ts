@@ -8,6 +8,8 @@ import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
   APIError,
+  createProxyTransport,
+  setDefaultTransport,
   AuthenticationError,
   CredentialsUnavailableError,
   LoginBlockedError,
@@ -96,6 +98,20 @@ const ACTIONS = [
 
 async function main() {
   const argv = process.argv.slice(2);
+
+  // Explicit per-process opt-in, before either CLI or stdio MCP constructs a session.
+  // Never pick up generic proxy settings or put a secret in command arguments.
+  const { WILMAI_PROXY: endpoint, WILMAI_PROXY_TOKEN: token } = process.env;
+  if (endpoint !== undefined || token !== undefined) {
+    try {
+      setDefaultTransport(createProxyTransport(endpoint ?? "", token));
+    } catch (error) {
+      if (argv[0] !== "mcp") throw error;
+      console.error("Invalid WilmAI HTTPS proxy configuration. Check WILMAI_PROXY and WILMAI_PROXY_TOKEN.");
+      process.exitCode = 2;
+      return;
+    }
+  }
 
   // MCP mode speaks JSON-RPC on stdout: no update checks or notices.
   if (argv[0] === "mcp") {

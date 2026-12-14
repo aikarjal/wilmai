@@ -1,0 +1,5 @@
+/target/
+/secrets/
+/.env
+/.proxyctl.lock
+/__pycache__/

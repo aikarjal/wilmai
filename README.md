@@ -223,6 +223,14 @@ The source is in [`apps/home`](apps/home) (Tauri, React and Rust), with its own 
 
 ## Troubleshooting
 
+### Wilma blocks a server or cloud agent (`login_blocked`)
+
+A school may refuse the connection before WilmAI sends a password. Stop retrying and check the school's network policy. Where permitted, run WilmAI on an allowed network or use an [operator-approved self-hosted HTTPS proxy](apps/proxy/README.md).
+
+The proxy is opt-in. The [setup guide](apps/proxy/README.md) covers an interactive installer, unattended setup, automatic HTTPS and a separate revocable token for each agent. Configure `WILMAI_PROXY` and `WILMAI_PROXY_TOKEN` in the CLI or MCP process's private settings. Never paste a token into chat. Node integrations can opt in with `createProxyTransport`.
+
+The self-hosted option is available from source. Use CLI 2.6.0 and client 1.11.0 or later once published. **A hosted WilmAI proxy is on the roadmap. There is no shared service or sign-up today.**
+
 ### `fetch failed` on a managed or corporate laptop
 
 If any command fails with a TLS certificate error, your network is very likely
@@ -272,7 +280,7 @@ Switching moves your saved logins without logging in again. On a server, a cloud
 
 The current Wilma session is kept next to the config (`wilmai-sessions.json`, readable only by you, at most 6 hours) so commands don't log in each time; set `WILMAI_NO_SESSION_CACHE=1` to turn that off. `wilma logout` ends the session in Wilma and removes it, keeping the login; `wilma config clear` removes both, and any keychain entries.
 
-The CLI, the MCP server and the Claude Desktop extension have no server behind them: they log in only to your school's Wilma. Besides Wilma, they open links from school bulletins when you ask for an attachment (only public websites, never with your Wilma login), and once a day they ask npm whether a newer version is out (not when started through `npx`, which fetches the newest version itself; `WILMAI_NO_UPDATE_CHECK=1` turns it off). When an AI assistant uses WilmAI, the school information it reads goes to that assistant's provider, the same as pasting it into a chat; your password does not.
+The CLI, MCP server and Claude Desktop extension connect directly to your school by default. An optional self-hosted proxy forwards an encrypted connection. Its operator can observe connection metadata such as your IP address, school hostname, timing and traffic volume. Besides Wilma, they open links from school bulletins when you ask for an attachment (only public websites, never with your Wilma login), and once a day they ask npm whether a newer version is out (not when started through `npx`, which fetches the newest version itself; `WILMAI_NO_UPDATE_CHECK=1` turns it off). When an AI assistant uses WilmAI, the school information it reads goes to that assistant's provider, the same as pasting it into a chat; your password does not.
 
 **Do not share your config file.** It accesses the same data as the official Wilma app or website; it is your responsibility to handle that data appropriately.
 

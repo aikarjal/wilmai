@@ -84,7 +84,8 @@ export class LoginBlockedError extends Error {
     this.status = status;
     this.hint =
       "Some Wilmas accept connections only from Finland. If WilmAI runs on a server or cloud computer outside Finland, " +
-      "run it on a computer in Finland instead, such as your own computer or a server located in Finland.";
+      "use an allowed network. Where permitted, the CLI and MCP server also support an operator-approved self-hosted HTTPS proxy. " +
+      "See https://github.com/aikarjal/wilmai/tree/main/apps/proxy.";
   }
 }
 /**

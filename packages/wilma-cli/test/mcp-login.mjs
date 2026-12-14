@@ -361,6 +361,7 @@ try {
   try {
     const refused = await blockedMcp.callTool({ name: "wilma_summary", arguments: {} });
     assert.equal(refused.isError, true);
+    assert.ok(textOf(refused).includes("https://github.com/aikarjal/wilmai/tree/main/apps/proxy"));
     assert.match(textOf(refused), /before the password was sent[\s\S]*only from Finland[\s\S]*Don't start a new Wilma login/);
   } finally {
     await blockedMcp.close();

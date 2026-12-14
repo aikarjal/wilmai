@@ -1,6 +1,6 @@
 ---
 name: wilma
-version: 2.5.1
+version: 2.6.0
 description: Access Finland's Wilma school system from AI agents, for parents (and students with their own login). Fetch schedules, homework, exams, grades and the gradebook, lesson notes (merkinnät) and absence summaries, messages with replies, news, printouts and linked news resources — through the WilmAI MCP tools (`wilma_*`) when connected, or the wilma CLI. Start with a summary, drill into messages and news, and fetch linked attachments. Requires wilma-cli 2.0+.
 metadata:
   {
@@ -200,6 +200,8 @@ With the MCP tools, `wilma_get_news_attachment` returns the file itself (text in
 `--student` takes a student number, the full name, or the start of a first or last name (`Kiia` for "Kiia Example"). An unknown or ambiguous name is an error (`unknown_student` / `ambiguous_student`) that lists the children, so pass a number or full name from `wilma students` when unsure.
 
 ## Errors
+
+On login_blocked, stop retrying. Explain that the school refused the network before the password was sent. Suggest an allowed network or an operator-approved self-hosted HTTPS proxy where permitted. Share https://github.com/aikarjal/wilmai/tree/main/apps/proxy with the operator. Hosted access is planned and unavailable. Never select a proxy automatically or request tokens in chat.
 
 Errors are JSON too: `{ "status": "error", "code": "…", "message": "…" }` (sometimes with `hint` and `cause`). Exit code 2 means a usage error (`invalid_argument`, `unknown_command` — fix the command; `wilma help <command>`), 3 means `not_logged_in` (see Logging in), 1 anything else: `unknown_student`, `ambiguous_student`, `not_found`, `login_failed` (the saved password no longer works — ask the user to run `wilma login` again), `mfa_required` / `mfa_failed`, `network`, `wilma_error`. Exit code 4 means the password is in the keychain and couldn't be had (wilma-cli 2.5+): `secret_missing` (the entry is gone — ask the user to run `wilma login`), `secret_refused` (the keychain is locked or said no) or `secret_unavailable` (no keychain this copy can use). For the last two, don't start a new login yourself: the password is saved. Tell the user what the message says, and follow "If a command fails with `secret_refused`" under Where the password is kept.
 

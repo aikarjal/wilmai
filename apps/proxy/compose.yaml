@@ -1,0 +1,14 @@
+services:
+  proxy:
+    build: .
+    environment:
+      WILMAI_TENANT_HOST: "${WILMAI_TENANT_HOST:?Set the exact school hostname}"
+    ports:
+      - "${WILMAI_BIND_IP:-127.0.0.1}:443:8443"
+    volumes:
+      - ./secrets:/app/secrets:ro
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    pids_limit: 64
+    restart: unless-stopped

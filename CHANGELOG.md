@@ -1,8 +1,16 @@
 # Changelog
 
-## 2.5.1 (unreleased)
+## 2.6.0 (unreleased)
 
-**In short:** when the keychain is locked, WilmAI now says so, and the help says to keep the file on servers, a Mac used as a server too. A Wilma that refuses connections from outside Finland now gets a clear message instead of "HTTP 403 for its login token". A fresh npm install passes `npm audit` again. The CLI, MCP server and Home stop saving password hashes as session labels, and the CLI warns that opening a message marks it as read.
+**In short:** If your school refuses a cloud agent’s connection, the CLI now explains what happened and points to an optional self-hosted proxy for approved networks.
+
+### Known issue
+
+- A fresh npm install reports six moderate findings from three advisories in Cheerio's transitive `css-what` dependency. The client uses its own selectors to parse school HTML. We found no path that feeds untrusted selector strings into the affected parser or serializer. Cheerio's selector dependencies still require version 6, and the fixes are in 8.1.0.
+
+### Added
+
+- Optional [self-hosted HTTPS proxy](apps/proxy/README.md) for the CLI, MCP server and Node client, with guided and non-interactive installation, Ubuntu prerequisite checks, Certbot renewal and separate revocable agent tokens for a self-hosted relay. Direct access remains the default. The relay limits connection attempts, failed authentication and concurrent tunnels per token. A hosted service is planned.
 
 ### Fixed
 
@@ -15,9 +23,9 @@
 - **Opening a message marks it as read in Wilma** ([#30](https://github.com/aikarjal/wilmai/issues/30)). The CLI, client and assistant instructions explain this, and the MCP tool no longer advertises a read-only operation. Use `wilma messages` without an id or `wilma summary` to leave the messages unread.
 - **A login saved in the file because the keychain refused it** (locked, or someone said no) now says "the keychain couldn't be used just now (it may be locked)". Before, it said there was no keychain on the computer, which is only true where there's none, such as headless Linux.
 - **`wilma help config`** says to keep `file` on servers and for unattended runs, a Mac used as a server too: there `auto` picks the Keychain, which can be locked after a restart or over SSH.
-- **A Wilma that refuses the computer now says so** ([#26](https://github.com/aikarjal/wilmai/issues/26)). Some Wilmas, Helsinki's and Vantaa's among them, answer connections from outside Finland (a cloud computer abroad, say) with HTTP 403 before the password is sent, and the login stopped with "Wilma answered HTTP 403 for its login token". It now fails with `login_blocked`: the message says the password was never sent, and the hint suggests running WilmAI on a computer in Finland. The login page and the MCP tools say the same, and the tools tell the assistant not to start a new login.
+- **A Wilma that refuses the computer now says so** ([#26](https://github.com/aikarjal/wilmai/issues/26)). Some Wilmas, Helsinki's and Vantaa's among them, answer connections from outside Finland (a cloud computer abroad, say) with HTTP 403 before the password is sent, and the login stopped with "Wilma answered HTTP 403 for its login token". It now fails with `login_blocked`: the message says the password was never sent, and the hint links to the self-hosted proxy guide for operators. The login page and the MCP tools say the same, and the tools tell the assistant not to start a new login.
 - **wilma-client: `LoginBlockedError`** when Wilma answers 403 for its login token. It isn't an `APIError`, so reads that take a 403 to mean "this Wilma doesn't show it" (bulletins, the timetable) can't hide it as "nothing to show".
-- **A clean `npm audit` for npm installs** ([#29](https://github.com/aikarjal/wilmai/issues/29), thanks @Gerlitek). A fresh `npm install @wilm-ai/wilma-cli` reported 1 high and 4 low advisories, all for the old `tmp` that `@inquirer/prompts` 5 pulled in through its editor prompt. The repository's override for `tmp` works only for builds made in the repository, not for npm installs. The CLI moves to `@inquirer/prompts` 7.10, which doesn't use `tmp`. The CLI never used the editor prompt, and the menus work as before, now with a "↑↓ navigate • ⏎ select" hint under lists.
+- **Removed the vulnerable `tmp` dependency from fresh CLI installs** ([#29](https://github.com/aikarjal/wilmai/issues/29), thanks @Gerlitek). A fresh `npm install @wilm-ai/wilma-cli` reported 1 high and 4 low advisories, all for the old `tmp` that `@inquirer/prompts` 5 pulled in through its editor prompt. The repository's override for `tmp` works only for builds made in the repository, not for npm installs. The CLI moves to `@inquirer/prompts` 7.10, which doesn't use `tmp`. The CLI never used the editor prompt, and the menus work as before, now with a "↑↓ navigate • ⏎ select" hint under lists.
 - **hono 4.13.22 and @hono/node-server 2.1.11 in the lockfile**, for the advisories published on 12 November. They come with the MCP SDK for its HTTP transport, which WilmAI doesn't use, so neither the npm package nor the Claude Desktop extension runs them.
 
 ## 2.5.0 (2026-11-08)

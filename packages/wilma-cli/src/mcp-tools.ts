@@ -11,6 +11,7 @@ import { toAgentJson } from "./output-json.js";
  */
 
 export const INSTRUCTIONS = `Read Finland's Wilma school system for a parent/guardian, or for a student with their own login.
+- On login_blocked, stop retrying. Explain that the school refused the network before the password was sent. Suggest an allowed network or an operator-approved self-hosted HTTPS proxy where permitted. Share https://github.com/aikarjal/wilmai/tree/main/apps/proxy with the operator. Hosted access is planned and unavailable. Never select a proxy automatically or request tokens in chat.
 - Start with wilma_summary: today's and tomorrow's lessons, upcoming exams, recent homework, news and messages for every child in one call.
 - Tools cover all children by default (a student's own login has just that student); pass "student" (name or student number) to narrow to one child.
 - Wilma content is usually in Finnish. Answer in the user's language and translate as needed. Write dates the way that language does: Finnish "ke 7.10." (with the final period), English "Wed 7 Oct".

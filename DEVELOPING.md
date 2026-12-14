@@ -128,3 +128,7 @@ Only `aikarjal` can publish to npm and ClawHub.
 - Claude Desktop download: mark the GitHub release as a pre-release and rebuild the previous one: `gh workflow run release-mcpb.yml -f tag=wilma-cli@<previous>`. Give Latest back to the previous CLI release (`gh release edit wilma-cli@<previous> --latest`), or "what's new" opens whatever GitHub picks.
 - ClawHub: publish a fixed version.
 - MCP Registry: `mcp-publisher status --status deprecated --message "…" ai.wilm/wilma <version>` (after `mcp-publisher login`). A version can't be published twice; a fix goes out as a new version.
+
+## Private Wilma access
+
+See the [self-hosted HTTPS proxy guide](apps/proxy/README.md) for developer and agent configuration, deployment and privacy limits.

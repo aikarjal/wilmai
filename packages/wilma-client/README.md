@@ -118,3 +118,7 @@ Rarely used parts of Wilma stay there: applications and decisions (`/decisions`,
 ## License
 
 MIT
+
+## Developer deployments
+
+If Wilma refuses the network before login, stop retrying and check with the school. Where permitted, see the [self-hosted HTTPS proxy guide](https://github.com/aikarjal/wilmai/tree/main/apps/proxy) for opt-in agent and Node deployments. A hosted proxy is planned and currently unavailable.
