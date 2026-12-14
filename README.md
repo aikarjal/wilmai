@@ -231,6 +231,8 @@ If you see `login_blocked`, Wilma refused the network before receiving your pass
 
 For a blocked tenant, an operator can run a [self-hosted proxy](apps/proxy/README.md) where the school and provider permit it. Use HTTPS CONNECT for a standard proxy or [secure WebSockets](apps/proxy/README.md#managed-agents-and-websockets) for a managed agent that needs vault substitution during the handshake. WebSockets require CLI/MCP 2.7.0 or Node client 1.12.0 and a compatible gateway. Keep tokens out of chat. A shared hosted service is planned and is currently unavailable.
 
+**[Set up a private proxy on UpCloud, another VPS or a home server](apps/proxy/UPCLOUD.md)**. The walkthrough includes a prompt for your agent, a verified Docker installer for Linux AMD64 and ARM64, automatic HTTPS and separate credentials for Home and scheduled workers.
+
 CLI 2.8.0 and later can [save a default gateway or a school-specific route](apps/proxy/README.md#set-up-once) with `wilma config proxy set`. The CLI and local MCP server then use it automatically. Check availability with `wilma config proxy --help`. Desktop Home has its own optional **Advanced → Wilma connection** settings from version 0.5.0. It stores a separate token. The packaged Claude Desktop extension ignores saved CLI routes.
 
 ### `fetch failed` on a managed or corporate laptop

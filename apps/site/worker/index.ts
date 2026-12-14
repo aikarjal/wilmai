@@ -2,7 +2,7 @@
  * wilm.ai on Cloudflare. The site itself is static files (`next build` writes
  * them to out/) served straight from Cloudflare; this Worker only answers
  * "/", which sends the visitor to /en or /fi (and /home and /app to
- * /en/home or /fi/home, WilmAI Home's page; /privacy to its language), the
+ * /en/home or /fi/home, WilmAI Home's page; /privacy and /proxy to their language), the
  * download buttons /get/mac and /get/windows (to the current installer on
  * GitHub, so the links stay the same across releases and Cloudflare's request
  * totals count the downloads per day), and two addresses under /api/
@@ -35,7 +35,7 @@ interface Env {
 const LANGS = ["en", "fi"] as const;
 
 /** Addresses without a language, and where they go in it. The desktop app links to /app. */
-const LANDINGS: Record<string, string> = { "/": "", "/home": "/home", "/app": "/home", "/privacy": "/privacy" };
+const LANDINGS: Record<string, string> = { "/": "", "/home": "/home", "/app": "/home", "/privacy": "/privacy", "/proxy": "/proxy" };
 
 /** WilmAI Home's download buttons and the installer each one gets now (none until it's published). */
 const INSTALLERS: Record<string, string | undefined> = {

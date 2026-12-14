@@ -4,9 +4,11 @@
 
 Only use a relay for a blocked tenant where the school, network operator and agent provider permit it. The operator supplies the server and issues tokens. A shared hosted service is planned, subject to privacy, data processing and abuse prevention review. WilmAI supplies no shared endpoint or tokens.
 
+**[Install on UpCloud, another VPS or a private Linux server](UPCLOUD.md)**. The release installer pulls a signed [Docker image](https://github.com/aikarjal/wilmai/pkgs/container/wilmai-proxy) pinned by digest. No repository checkout or local build is required. If you have an existing gateway, start below.
+
 ## Set up once
 
-These instructions cover relay 0.3.0, Home 0.5.0 Beta and CLI 2.8.0. CLI 2.7.0 uses the [process environment](#connect-an-agent). Check support with `wilma config proxy --help`.
+These instructions cover relay 0.3.1, Home 0.5.0 Beta and CLI 2.8.0. CLI 2.7.0 uses the [process environment](#connect-an-agent). Check support with `wilma config proxy --help`.
 
 Choose an exact school hostname for a restricted relay, or `--tenant directory` for one gateway covering the [bundled school directory](src/schools.txt). The directory is an explicit list of exact HTTPS destinations on port 443. Every token on that relay gets the same destination policy. Existing installations keep the chosen school until the operator changes it. Verify the school and provider permit use.
 
@@ -89,7 +91,7 @@ The client requests `/v1/tunnel/<school-host>:443` over WSS, verifies the gatewa
 
 ## Set up a private relay
 
-From a root-controlled copy of this directory on a dedicated Linux host, run the launcher. Keep it in a stable location such as `/opt/wilmai-proxy`. On a new installation it opens setup. On subsequent runs it offers a menu to check the relay and manage agents.
+For a prebuilt image, use the [installer guide](UPCLOUD.md). To build from source, start from a root-controlled copy of this directory on a dedicated Linux host and run the launcher. Keep it in a stable location such as `/opt/wilmai-proxy`. On a new installation it opens setup. On subsequent runs it offers a menu to check the relay and manage agents.
 
 ```sh
 sudo ./proxyctl
@@ -173,7 +175,7 @@ If you manage certificates yourself, use the existing four-argument setup comman
 sudo ./setup.sh school.inschool.fi 127.0.0.1 /path/to/fullchain.pem /path/to/privkey.pem
 ```
 
-Run `sudo ./proxyctl doctor` for local TLS, token presence, certificate expiry and renewal checks. After installing reviewed source files in place, `sudo ./proxyctl update` builds locally, starts Compose with the existing configuration and checks TLS and authentication. It does not fetch project updates or expand the destination policy. Recreating the container interrupts tunnels. See the [rollout and rollback plan](ROLLOUT.md).
+Run `sudo ./proxyctl doctor` for local TLS, token presence, certificate expiry and renewal checks. After installing reviewed source files in place, `sudo ./proxyctl update` builds locally, starts Compose with the existing configuration and checks TLS and authentication. It does not fetch project updates or expand the destination policy. Recreating the container interrupts tunnels. For release bundles, follow the [upgrade and rollback instructions](UPCLOUD.md#upgrades-and-removal).
 
 For an older relay, preserve the existing `.env` and `secrets/` directory, update the code and Compose file, and rerun setup in place. Custom deployments with prebuilt images must update their image too. Setup imports the existing shared token as `legacy` and removes the old plaintext file after verifying named-token support. The old token keeps working. Create a token for each client, switch them over, then run `sudo ./proxyctl token revoke legacy`. Never commit the secrets directory or copy it to a client.
 

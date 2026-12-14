@@ -44,6 +44,13 @@ jobs:
           output-format: table
           only-fixed: true
           severity-cutoff: high
+      - name: Scan Rust dependencies in Cargo.lock
+        if: matrix.arch == 'amd64'
+        uses: anchore/scan-action@11983a512817154c80a9db660c1a184be7513ed6 # v7.4.3
+        with:
+          path: apps/proxy
+          output-format: table
+          severity-cutoff: high
       - run: docker save wilmai-proxy:release -o "${{ matrix.arch }}.tar"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
