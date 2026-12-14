@@ -52,6 +52,8 @@ jobs:
           retention-days: 2
   publish:
     needs: build
+    outputs:
+      digest: ${{ steps.publish.outputs.digest }}
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
@@ -68,7 +70,8 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
-      - name: Publish and sign the multi-platform index
+      - id: publish
+        name: Publish and sign the multi-platform index
         run: |
           version="${GITHUB_REF_NAME#proxy-v}"
           for arch in amd64 arm64; do
@@ -83,4 +86,31 @@ jobs:
           cosign verify --certificate-identity "$GITHUB_SERVER_URL/$GITHUB_WORKFLOW_REF" \
             --certificate-oidc-issuer https://token.actions.githubusercontent.com "$IMAGE@$digest"
           docker buildx imagetools create -t "$IMAGE:latest" "$IMAGE@$digest"
-          echo "Published `$IMAGE@$digest`" >> "$GITHUB_STEP_SUMMARY"
+          echo "digest=$digest" >> "$GITHUB_OUTPUT"
+          printf 'Published `%s@%s`\n' "$IMAGE" "$digest" >> "$GITHUB_STEP_SUMMARY"
+  installer:
+    needs: publish
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    env:
+      DIGEST: ${{ needs.publish.outputs.digest }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Test installer with public image
+        run: |
+          docker pull "$IMAGE@$DIGEST"
+          python3 apps/proxy/package-installer.py "$DIGEST" dist
+          tar -xzf dist/wilmai-proxy-*.tar.gz
+          python3 apps/proxy/test-setup.py --bundle wilmai-proxy
+      - name: Attach verified installer
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" --verify-tag --latest=false \
+            --title "WilmAI Proxy ${GITHUB_REF_NAME#proxy-v}" \
+            --notes "Linux AMD64 and ARM64. The installer uses $IMAGE@$DIGEST." \
+            dist/wilmai-proxy-*.tar.gz dist/SHA256SUMS

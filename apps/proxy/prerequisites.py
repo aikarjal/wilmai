@@ -31,7 +31,7 @@ def ready(*command):
         list(command), stdin=subprocess.DEVNULL, capture_output=True).returncode == 0
 
 
-def pending(automatic_tls):
+def pending(automatic_tls, build=True):
     packages, services = [], []
     if not shutil.which("openssl"):
         packages.append("openssl")
@@ -39,7 +39,7 @@ def pending(automatic_tls):
         packages.append("docker.io")
     if not ready("docker", "compose", "version"):
         packages.append("docker-compose-v2")
-    if not ready("docker", "buildx", "version"):
+    if build and not ready("docker", "buildx", "version"):
         packages.append("docker-buildx")
     if not ready("docker", "info"):
         services.append("docker.service")
@@ -51,8 +51,8 @@ def pending(automatic_tls):
     return packages, services
 
 
-def prepare(automatic_tls, install, interactive, run):
-    packages, services = pending(automatic_tls)
+def prepare(automatic_tls, install, interactive, run, build=True):
+    packages, services = pending(automatic_tls, build)
     if not packages and not services:
         return
     summary = f"Packages to install: {', '.join(packages) or 'none'}. Services to enable and start: {', '.join(services) or 'none'}."
@@ -72,6 +72,6 @@ def prepare(automatic_tls, install, interactive, run):
         run(["apt-get", "install", "-y", "--no-remove", "--no-install-recommends", *packages], env=env)
     if services:
         run(["systemctl", "enable", "--now", *services])
-    packages, services = pending(automatic_tls)
+    packages, services = pending(automatic_tls, build)
     if packages or services:
         raise SystemExit("Prerequisite checks still failing. Check " + ", ".join(packages + services))

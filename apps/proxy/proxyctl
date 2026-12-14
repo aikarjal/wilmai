@@ -191,6 +191,17 @@ def renew():
         raise
 
 
+def pinned_image():
+    # Release bundles ship a pinned Compose file without the build context.
+    compose = (ROOT / "compose.yaml").read_text()
+    image = re.search(r"^    image: (ghcr\.io/aikarjal/wilmai-proxy@sha256:[a-f0-9]{64})$", compose, re.M)
+    if image:
+        return image[1]
+    require("    build: .\n" in compose and (ROOT / "Dockerfile").is_file(),
+            "Use the original release bundle or a complete proxy source directory.")
+    return None
+
+
 def check_install_path():
     for path in (ROOT / "proxyctl", ROOT / "prerequisites.py", ROOT / "compose.yaml", ROOT, *ROOT.parents):
         st = path.stat()
@@ -325,7 +336,10 @@ def setup(args):
             kwargs.update(stdin=subprocess.DEVNULL, stdout=2)
         subprocess.run(command, check=True, **kwargs)
 
-    prepare(managed, args.install_deps, guided, run)
+    image = pinned_image()
+    prepare(managed, args.install_deps, guided, run, build=not image)
+    if image:
+        run(["docker", "pull", image])
     if managed:
         hook = LE / "renewal-hooks" / "deploy" / f"wilmai-{domain}"
         command = shlex.join([str(ROOT / "proxyctl"), "renew-hook"])
@@ -347,7 +361,8 @@ def setup(args):
     records = initialize()
     settings = f"WILMAI_TENANT_HOST={tenant}\nWILMAI_BIND_IP={bind}\nWILMAI_PROXY_HOST={domain}\nWILMAI_TLS_MODE={'certbot' if managed else 'manual'}\n"
     write(ENV, settings.encode())
-    run(COMPOSE + ["up", "-d", "--build"] + (["--force-recreate"] if changed else []))
+    mode = ["--no-build", "--pull", "never"] if image else ["--build"]
+    run(COMPOSE + ["up", "-d", *mode] + (["--force-recreate"] if changed else []))
     health(bind, domain)
     # Verify the running image understands named tokens before retiring the legacy file.
     probe = secrets.token_hex(32)
@@ -427,7 +442,7 @@ def main():
     setup_options(commands.add_parser("setup", help="Install or update the relay", allow_abbrev=False))
     commands.add_parser("status", help="Check TLS, authentication and active names")
     commands.add_parser("doctor", help="Check relay health, credentials and certificate renewal")
-    commands.add_parser("update", help="Rebuild from the installed source and check the relay")
+    commands.add_parser("update", help="Apply the installed release or rebuild local source and check the relay")
     commands.add_parser("renew-hook", help="Certbot deploy hook")
     actions = commands.add_parser("token", help="Manage agent credentials").add_subparsers(dest="action", required=True)
     for action in ("create", "rotate", "revoke"):
@@ -455,10 +470,15 @@ def main():
                 require_root()
                 check_install_path()
                 registry()
-                # Build before replacing the running container. Never fetch or execute a remote script.
-                subprocess.run(COMPOSE + ["build", "proxy"], check=True)
+                # Pull or build before replacing the running container.
+                image = pinned_image()
+                if image:
+                    subprocess.run(["docker", "pull", image], check=True)
+                else:
+                    subprocess.run(COMPOSE + ["build", "proxy"], check=True)
                 subprocess.run(COMPOSE + ["up", "-d", "--no-build", "proxy"], check=True)
             active = True
+            print("Image", pinned_image() or "local build")
             print("School", cfg["WILMAI_TENANT_HOST"])
             print("Listening on", cfg["WILMAI_BIND_IP"] + ":443")
             domain = cfg.get("WILMAI_PROXY_HOST")

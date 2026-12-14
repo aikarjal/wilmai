@@ -14,12 +14,15 @@ import subprocess
 import tempfile
 from unittest.mock import patch
 
-source = Path(__file__).resolve().parent
+bundle = "--bundle" in sys.argv
+source = Path(sys.argv[sys.argv.index("--bundle") + 1]).resolve() if bundle else Path(__file__).resolve().parent
 domain = "relay.example.org"
 real_run = subprocess.run
 
 
 def services(command, **kwargs):
+    if bundle and command[0] == "docker":
+        assert "build" not in command and "--build" not in command
     if command[0] == "certbot":
         if "--non-interactive" in sys.argv:
             assert "--non-interactive" in command and "--agree-tos" in command
@@ -43,17 +46,21 @@ def issue(name, days=1):
 
 with tempfile.TemporaryDirectory(prefix="wilmai-setup-") as tmp:
     root = Path(tmp)
-    for name in ("proxyctl", "prerequisites.py", "Dockerfile", ".dockerignore", "Cargo.toml", "Cargo.lock"):
+    for name in ("proxyctl", "prerequisites.py"):
         shutil.copy(source / name, root)
-    shutil.copytree(source / "src", root / "src")
+    if not bundle:
+        for name in ("Dockerfile", ".dockerignore", "Cargo.toml", "Cargo.lock"):
+            shutil.copy(source / name, root)
+        shutil.copytree(source / "src", root / "src")
     # Use a unique project, unprivileged port and test user's file permissions.
     with socket.socket() as sock:
         sock.bind(("127.0.0.1", 0))
         port = sock.getsockname()[1]
     compose = (source / "compose.yaml").read_text().replace(":443:8443", f":{port}:8443")
-    compose = compose.replace("build: .", f'build: .\n    user: "{os.getuid()}:{os.getgid()}"')
+    compose = compose.replace("  proxy:", f'  proxy:\n    user: "{os.getuid()}:{os.getgid()}"')
     (root / "compose.yaml").write_text(compose)
     tool = runpy.run_path(str(root / "proxyctl"))
+    assert bool(tool["pinned_image"]()) == bundle
     glob = tool["setup"].__globals__
     lineage = root / "le/live" / domain
     lineage.mkdir(parents=True)

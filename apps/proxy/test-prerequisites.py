@@ -10,6 +10,31 @@ import prerequisites as deps
 
 
 class HostChecks(TestCase):
+    def test_release_bundle(self):
+        import subprocess
+        import tarfile
+        import sys
+        directory = Path(__file__).resolve().parent
+        with tempfile.TemporaryDirectory() as tmp:
+            digest = "sha256:" + "d" * 64
+            command = [sys.executable, str(directory / "package-installer.py"), digest, tmp]
+            subprocess.run(command, check=True)
+            package = next(Path(tmp).glob("*.tar.gz"))
+            first = package.read_bytes()
+            subprocess.run(command, check=True)
+            self.assertEqual(package.read_bytes(), first)
+            with tarfile.open(package) as archive:
+                self.assertEqual(set(archive.getnames()), {"wilmai-proxy/" + name for name in
+                    ("compose.yaml", "proxyctl", "setup.sh", "prerequisites.py")})
+                compose = archive.extractfile("wilmai-proxy/compose.yaml").read().decode()
+                self.assertIn("image: ghcr.io/aikarjal/wilmai-proxy@" + digest, compose)
+                self.assertNotIn("build:", compose)
+                self.assertTrue(archive.getmember("wilmai-proxy/proxyctl").mode & 0o100)
+            command[2] = "latest"
+            self.assertNotEqual(subprocess.run(command, capture_output=True).returncode, 0)
+        with patch("shutil.which", return_value=None):
+            self.assertNotIn("docker-buildx", deps.pending(True, build=False)[0])
+
     def test_existing_dependencies(self):
         with patch.object(deps, "ready", return_value=True), patch("shutil.which", return_value="/usr/bin/tool"):
             deps.prepare(True, False, False, self.fail)
