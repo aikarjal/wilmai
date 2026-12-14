@@ -1,6 +1,8 @@
 # Changelog
 
-## 2.6.0 (unreleased)
+## 2.6.0 (2026-12-14)
+
+_This release includes wilma-cli 2.6.0, wilma-client 1.11.0, the MCP server and Claude Desktop extension 2.6.0. The Home changes below are in source for a future desktop release._
 
 **In short:** If your school refuses a cloud agent’s connection, the CLI now explains what happened and points to an optional self-hosted proxy for approved networks.
 

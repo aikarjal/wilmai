@@ -229,7 +229,7 @@ A school may refuse the connection before WilmAI sends a password. Stop retrying
 
 The proxy is opt-in. The [setup guide](apps/proxy/README.md) covers an interactive installer, unattended setup, automatic HTTPS and a separate revocable token for each agent. Configure `WILMAI_PROXY` and `WILMAI_PROXY_TOKEN` in the CLI or MCP process's private settings. Never paste a token into chat. Node integrations can opt in with `createProxyTransport`.
 
-The self-hosted option is available from source. Use CLI 2.6.0 and client 1.11.0 or later once published. **A hosted WilmAI proxy is on the roadmap. There is no shared service or sign-up today.**
+Run `wilma update` to get proxy support in CLI 2.6.0 or later. Node applications need `@wilm-ai/wilma-client` 1.11.0 or later. **A hosted WilmAI proxy is on the roadmap. There is no shared service or sign-up today.**
 
 ### `fetch failed` on a managed or corporate laptop
 

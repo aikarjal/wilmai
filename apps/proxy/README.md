@@ -2,7 +2,7 @@
 
 For developers running the CLI, stdio MCP server or Node client on a network that cannot reach an otherwise accessible Wilma tenant. Use only where the school and network operator allow this route. Check access with the operator first. A VPS may also be refused by the tenant.
 
-**Availability.** Build from this repository or use CLI 2.6.0 and client 1.11.0 or later when available. Operators run their own relay and issue their own tokens. A hosted service is planned, subject to privacy, data processing and abuse prevention review. WilmAI provides no shared endpoint, sign-up or access tokens.
+**Availability.** Build the relay from this repository. Connect with CLI 2.6.0 or later (including MCP) or `@wilm-ai/wilma-client` 1.11.0 or later. Operators run their own relay and issue their own tokens. A hosted service is planned, subject to privacy, data processing and abuse prevention review. WilmAI provides no shared endpoint, sign-up or access tokens.
 
 ## Connect an agent
 
