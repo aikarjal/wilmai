@@ -225,11 +225,11 @@ The source is in [`apps/home`](apps/home) (Tauri, React and Rust), with its own 
 
 ### Wilma blocks a server or cloud agent (`login_blocked`)
 
-A school may refuse the connection before WilmAI sends a password. Stop retrying and check the school's network policy. Where permitted, run WilmAI on an allowed network or use an [operator-approved self-hosted HTTPS proxy](apps/proxy/README.md).
+**Most people can skip proxy setup.** WilmAI connects directly by default. Each city or school controls access to its own Wilma. The same agent, including Muse or Instinct, can reach one city and be refused by another.
 
-The proxy is opt-in. The [setup guide](apps/proxy/README.md) covers an interactive installer, unattended setup, automatic HTTPS and a separate revocable token for each agent. Configure `WILMAI_PROXY` and `WILMAI_PROXY_TOKEN` in the CLI or MCP process's private settings. Never paste a token into chat. Node integrations can opt in with `createProxyTransport`.
+If you see `login_blocked`, Wilma refused the network before receiving your password. Stop retrying and check which networks the school allows. If direct access works, keep using it. A timeout or a rejected password alone is a different issue.
 
-Run `wilma update` to get proxy support in CLI 2.6.0 or later. Node applications need `@wilm-ai/wilma-client` 1.11.0 or later. **A hosted WilmAI proxy is on the roadmap. There is no shared service or sign-up today.**
+For a blocked tenant, an operator can run a [self-hosted proxy](apps/proxy/README.md) where the school and provider permit it. Use HTTPS CONNECT for a standard proxy or [secure WebSockets](apps/proxy/README.md#managed-agents-and-websockets) for a managed agent that needs vault substitution during the handshake. WebSockets require CLI/MCP 2.7.0 or Node client 1.12.0 and a compatible gateway. Keep tokens out of chat. A shared hosted service is planned and is currently unavailable.
 
 ### `fetch failed` on a managed or corporate laptop
 

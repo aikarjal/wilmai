@@ -4,3 +4,4 @@
 !src/
 !src/main.rs
 !src/limits.rs
+!src/websocket.rs

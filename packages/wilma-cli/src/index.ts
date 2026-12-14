@@ -101,13 +101,13 @@ async function main() {
 
   // Explicit per-process opt-in, before either CLI or stdio MCP constructs a session.
   // Never pick up generic proxy settings or put a secret in command arguments.
-  const { WILMAI_PROXY: endpoint, WILMAI_PROXY_TOKEN: token } = process.env;
-  if (endpoint !== undefined || token !== undefined) {
+  const { WILMAI_PROXY: endpoint, WILMAI_PROXY_TOKEN: token, WILMAI_PROXY_UPSTREAM: upstream } = process.env;
+  if (endpoint !== undefined || token !== undefined || upstream !== undefined) {
     try {
-      setDefaultTransport(createProxyTransport(endpoint ?? "", token));
+      setDefaultTransport(createProxyTransport(endpoint ?? "", token, upstream));
     } catch (error) {
       if (argv[0] !== "mcp") throw error;
-      console.error("Invalid WilmAI HTTPS proxy configuration. Check WILMAI_PROXY and WILMAI_PROXY_TOKEN.");
+      console.error("Invalid WilmAI HTTPS proxy configuration. Check WILMAI_PROXY, WILMAI_PROXY_TOKEN and WILMAI_PROXY_UPSTREAM.");
       process.exitCode = 2;
       return;
     }

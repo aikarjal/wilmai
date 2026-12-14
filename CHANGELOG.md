@@ -1,5 +1,19 @@
 # Changelog
 
+## 2.7.0 (unreleased)
+
+**In short:** Most families can keep using Wilma as usual. If a city blocks a cloud agent, its operator now has a secure WebSocket option.
+
+### Added
+
+- The CLI, MCP server and Node client support secure WebSockets alongside HTTPS CONNECT. A `wss://` gateway uses `X-Wilma-Proxy-Token` on the handshake and accepts an explicit outbound proxy through `WILMAI_PROXY_UPSTREAM`. The client verifies the school's TLS certificate inside the tunnel.
+- The [self-hosted relay](https://github.com/aikarjal/wilmai/tree/main/apps/proxy) supports both transports and optional local diagnostics. Existing CONNECT clients keep working. A shared hosted service is planned.
+- The Wilma and triage skills explain how to handle a tenant-specific refusal. Direct access stays the default. Agents should suggest a proxy only where permitted for the affected tenant and keep credentials out of chat.
+
+### Known issue
+
+- A fresh npm install still reports six moderate findings through Cheerio's `css-what` dependency, as documented for 2.6.0.
+
 ## 2.6.0 (2026-12-14)
 
 _This release includes wilma-cli 2.6.0, wilma-client 1.11.0, the MCP server and Claude Desktop extension 2.6.0. The Home changes below are in source for a future desktop release._

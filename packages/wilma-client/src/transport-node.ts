@@ -1,10 +1,11 @@
 /* Node only. Keep the dispatcher local to Wilma requests. External downloads
  * use their own address checks, and npm/update requests stay independent. */
-import { fetch, ProxyAgent } from "undici";
+import { fetch, ProxyAgent, type Dispatcher } from "undici";
+import { websocketAgent } from "./websocket-agent.js";
 import { NetworkError } from "./network-error.js";
 import type { WilmaRequest, WilmaReply, WilmaTransport } from "./transport.js";
 
-async function send(request: WilmaRequest, dispatcher?: ProxyAgent): Promise<WilmaReply> {
+async function send(request: WilmaRequest, dispatcher?: Dispatcher): Promise<WilmaReply> {
   const resp = await fetch(request.url, {
     method: request.method,
     headers: request.headers,
@@ -25,21 +26,27 @@ async function send(request: WilmaRequest, dispatcher?: ProxyAgent): Promise<Wil
 
 export const nodeTransport: WilmaTransport = (request) => send(request);
 
-/** One reusable HTTPS CONNECT pool per configuration. Only the proxy sees
+/** One reusable CONNECT or WebSocket pool per configuration. Only the proxy sees
  * its authorization header. Never include proxy settings in error messages. */
-export function createProxyTransport(endpoint: string, token?: string): WilmaTransport & { close(): Promise<void> } {
-  const invalid = () => new NetworkError("Invalid WilmAI proxy configuration. Use an HTTPS origin and supply any bearer token separately.", { code: "PROXY_CONFIG" });
-  if (!/^https:\/\/[^\s/@?#\\]+\/?$/i.test(endpoint) || (token !== undefined && !/^[a-zA-Z0-9._~+/-]+=*$/.test(token))) throw invalid();
-  let agent: ProxyAgent;
+export function createProxyTransport(endpoint: string, token?: string, upstream?: string): WilmaTransport & { close(): Promise<void> } {
+  const invalid = () => new NetworkError("Invalid WilmAI proxy configuration. Use an HTTPS or WSS origin and supply the token separately.", { code: "PROXY_CONFIG" });
+  if (!/^(https|wss):\/\/[^\s/@?#\\]+\/?$/i.test(endpoint)) throw invalid();
+  let agent: Dispatcher;
   try {
     const url = new URL(endpoint);
-    if (url.protocol !== "https:" || !url.hostname || url.port === "0") throw invalid();
-    agent = new ProxyAgent({
-      uri: url.origin,
-      proxyTls: { rejectUnauthorized: true },
-      requestTls: { rejectUnauthorized: true },
-      token: token ? `Bearer ${token}` : undefined,
-    });
+    if (!url.hostname || url.port === "0") throw invalid();
+    if (url.protocol === "wss:") {
+      if (!token || token.length > 2048 || !/^[a-zA-Z0-9._~+/:=-]+$/.test(token)) throw invalid();
+      agent = websocketAgent(url.origin, token, upstream);
+    } else {
+      if (upstream !== undefined || (token !== undefined && !/^[a-zA-Z0-9._~+/-]+=*$/.test(token))) throw invalid();
+      agent = new ProxyAgent({
+        uri: url.origin,
+        proxyTls: { rejectUnauthorized: true },
+        requestTls: { rejectUnauthorized: true },
+        token: token ? `Bearer ${token}` : undefined,
+      });
+    }
   } catch {
     throw invalid();
   }

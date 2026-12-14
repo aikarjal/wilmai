@@ -1,6 +1,6 @@
 ---
 name: wilma
-version: 2.6.0
+version: 2.7.0
 description: Access Finland's Wilma school system from AI agents, for parents (and students with their own login). Fetch schedules, homework, exams, grades and the gradebook, lesson notes (merkinnät) and absence summaries, messages with replies, news, printouts and linked news resources — through the WilmAI MCP tools (`wilma_*`) when connected, or the wilma CLI. Start with a summary, drill into messages and news, and fetch linked attachments. Requires wilma-cli 2.0+.
 metadata:
   {
@@ -201,7 +201,16 @@ With the MCP tools, `wilma_get_news_attachment` returns the file itself (text in
 
 ## Errors
 
-On login_blocked, stop retrying. Explain that the school refused the network before the password was sent. Suggest an allowed network or an operator-approved self-hosted HTTPS proxy where permitted. Share https://github.com/aikarjal/wilmai/tree/main/apps/proxy with the operator. Hosted access is planned and unavailable. Never select a proxy automatically or request tokens in chat.
+### When a city blocks an agent
+
+Use the configured connection for the requested task. Direct access is the default. Most users need no setup. A city may accept Muse or Instinct while another city refuses connections from the same agent. Skip proxy advice when access works.
+
+- On `login_blocked`, stop retrying that tenant. Explain that the school refused this network before it received a password. Keep the saved login. A wrong password, MFA prompt or timeout alone does not establish a network block.
+- Suggest an allowed network first. Only if the tenant blocks the agent and the school and agent provider permit it, offer the [self-hosting guide](https://github.com/aikarjal/wilmai/tree/main/apps/proxy). Hosted access is planned. There is no shared service.
+- For an approved deployment, set `WILMAI_PROXY` to the operator’s HTTPS origin for CONNECT. With CLI or MCP 2.7.0+, use a `wss://` origin instead if a managed agent needs a WebSocket handshake for vault substitution. Scope the raw token to the gateway host and `X-Wilma-Proxy-Token`. Pass the placeholder in `WILMAI_PROXY_TOKEN`. Set `WILMAI_PROXY_UPSTREAM` only if WSS must use an approved outbound proxy.
+- Never switch routes automatically, ask for secrets in chat or store them in notes. Keep the proxy limited to the affected tenant in a separate process. Check with `wilma_account` or `wilma students` after setup. A fresh login may sign the user out elsewhere.
+
+### Other errors
 
 Errors are JSON too: `{ "status": "error", "code": "…", "message": "…" }` (sometimes with `hint` and `cause`). Exit code 2 means a usage error (`invalid_argument`, `unknown_command` — fix the command; `wilma help <command>`), 3 means `not_logged_in` (see Logging in), 1 anything else: `unknown_student`, `ambiguous_student`, `not_found`, `login_failed` (the saved password no longer works — ask the user to run `wilma login` again), `mfa_required` / `mfa_failed`, `network`, `wilma_error`. Exit code 4 means the password is in the keychain and couldn't be had (wilma-cli 2.5+): `secret_missing` (the entry is gone — ask the user to run `wilma login`), `secret_refused` (the keychain is locked or said no) or `secret_unavailable` (no keychain this copy can use). For the last two, don't start a new login yourself: the password is saved. Tell the user what the message says, and follow "If a command fails with `secret_refused`" under Where the password is kept.
 

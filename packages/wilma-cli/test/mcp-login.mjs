@@ -347,7 +347,8 @@ try {
       assert.equal(err.code, 1);
       assert.equal(failure.code, "login_blocked", `${args[0]}: ${err.stdout}`);
       assert.match(failure.message, /before the password was sent/);
-      assert.match(failure.hint, /only from Finland/);
+      assert.match(failure.hint, /Network rules vary by city/);
+      assert.match(failure.hint, /HTTPS CONNECT or WebSocket/);
       return true;
     });
   }
@@ -359,6 +360,8 @@ try {
   const blockedMcp = new Client({ name: "test", version: "0.0.0" });
   await blockedMcp.connect(new StdioClientTransport({ command: process.execPath, args: [cliPath, "mcp"], env: baseEnv(join(tempDirectory, "blocked.json"), blockedEnv), stderr: "pipe" }));
   try {
+    assert.match(blockedMcp.getInstructions(), /Direct access is the default/);
+    assert.match(blockedMcp.getInstructions(), /secure WebSockets/);
     const refused = await blockedMcp.callTool({ name: "wilma_summary", arguments: {} });
     assert.equal(refused.isError, true);
     assert.ok(textOf(refused).includes("https://github.com/aikarjal/wilmai/tree/main/apps/proxy"));

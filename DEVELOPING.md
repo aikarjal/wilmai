@@ -131,4 +131,4 @@ Only `aikarjal` can publish to npm and ClawHub.
 
 ## Private Wilma access
 
-See the [self-hosted HTTPS proxy guide](apps/proxy/README.md) for developer and agent configuration, deployment and privacy limits.
+See the [self-hosted CONNECT and WebSocket proxy guide](apps/proxy/README.md) for developer and agent configuration, deployment and privacy limits.

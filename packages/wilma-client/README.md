@@ -56,7 +56,7 @@ Wilma allows one live session per account: a new login ends the previous one, an
 - A session that Wilma ends (another login, or expiry) **logs in again by itself** on the next request — once, even when many requests notice at the same time, including the two-step verification step. A refused password stops further attempts, so a changed password can't lock the account.
 - To continue a session in another process, save `client.exportSession()` (treat it like the password) and later call `WilmaClient.resume(profile, saved, onMfa)`. `client.onLogin(callback)` tells you when a new session should be saved.
 - The password for `resume()` can be a function, e.g. one reading a keychain: `WilmaClient.resume({ baseUrl, username, password: () => readFromKeychain() }, saved)`. It's called only when Wilma has ended the session and a new login is needed, never while the saved one works, and once for many requests. If it fails, the request fails with `CredentialsUnavailableError` (with `reason` and `cause` from your error) and the next request tries again: unlike a password Wilma refuses, it never stops the client for good.
-- A login that Wilma refuses before the password is sent (HTTP 403 for its login token) fails with `LoginBlockedError`, with a `hint` to show. Some Wilmas accept connections only from Finland, so this is where the computer is (a cloud server abroad, say), not the username or password. Like `CredentialsUnavailableError`, it never stops the client for good.
+- A login that Wilma refuses before the password is sent (HTTP 403 for its login token) fails with `LoginBlockedError`, with a `hint` to show. Network rules vary by tenant. Some Wilmas accept connections only from Finland. Like `CredentialsUnavailableError`, it never stops the client for good.
 - `client.logout()` ends the session, as Wilma's own Log out does, so the parent can use Wilma in the browser. It never logs in: a session Wilma has already ended needs nothing, and it returns `false`. Afterwards the client and its `forStudent()` clients don't log in again by themselves. If Wilma can't be reached it throws and keeps the session, so it can be tried again.
 
 ### Any JavaScript runtime
@@ -119,6 +119,8 @@ Rarely used parts of Wilma stay there: applications and decisions (`/decisions`,
 
 MIT
 
-## Developer deployments
+## If a city blocks an agent
 
-If Wilma refuses the network before login, stop retrying and check with the school. Where permitted, see the [self-hosted HTTPS proxy guide](https://github.com/aikarjal/wilmai/tree/main/apps/proxy) for opt-in agent and Node deployments. A hosted proxy is planned and currently unavailable.
+Most users can leave the default direct connection in place. Each city sets its own Wilma access policy, so Muse or Instinct may work in one city and be refused in another. On `LoginBlockedError`, stop retrying and check the school's allowed networks. A password error or timeout alone does not establish a block.
+
+Only for a blocked tenant, where the school and provider permit it, see the [self-hosted proxy guide](https://github.com/aikarjal/wilmai/tree/main/apps/proxy). There is no shared hosted service. Pass `createProxyTransport(origin, token, upstream)` as the client's `transport` and close it after use. An `https://` origin selects CONNECT. A `wss://` origin selects secure WebSockets with a compatible relay and requires a token or vault placeholder for `X-Wilma-Proxy-Token`. The optional upstream URL applies only to WSS. The client verifies the gateway and school certificates separately and never falls back to a direct connection.

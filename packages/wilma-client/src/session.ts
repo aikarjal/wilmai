@@ -83,8 +83,8 @@ export class LoginBlockedError extends Error {
     this.name = "LoginBlockedError";
     this.status = status;
     this.hint =
-      "Some Wilmas accept connections only from Finland. If WilmAI runs on a server or cloud computer outside Finland, " +
-      "use an allowed network. Where permitted, the CLI and MCP server also support an operator-approved self-hosted HTTPS proxy. " +
+      "Some Wilmas accept connections only from Finland. Network rules vary by city. Stop retrying and " +
+      "use an allowed network. For a blocked agent, ask the operator about a permitted self-hosted HTTPS CONNECT or WebSocket (WSS) proxy. " +
       "See https://github.com/aikarjal/wilmai/tree/main/apps/proxy.";
   }
 }

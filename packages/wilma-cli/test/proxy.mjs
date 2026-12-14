@@ -5,6 +5,8 @@ import { execFile, execFileSync, spawn } from "node:child_process";
 import { once } from "node:events";
 import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:https";
+import { createServer as createEgress } from "node:http";
+import { connect } from "node:net";
 import { connect as tlsConnect } from "node:tls";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -28,9 +30,10 @@ function issue(action, name) {
   assert.ok(/^WILMAI_PROXY_TOKEN=[0-9a-f]{64}$/.test(values[1]));
   return values[1].split("=")[1];
 }
+const wss = process.argv.includes("--wss");
 const school = "fixture.inschool.fi";
 const calls = [];
-let proxy, origin, mcp;
+let proxy, origin, mcp, egress;
 function certificate(name, alt) {
   const key = join(dir, name + ".key");
   const cert = join(dir, name + ".crt");
@@ -61,6 +64,7 @@ try {
   for (const value of credentials) assert.ok(!saved.includes(value));
   origin = createServer(inner, (req, res) => {
     assert.equal(req.headers["proxy-authorization"], undefined);
+    assert.equal(req.headers["x-wilma-proxy-token"], undefined);
     for (const value of credentials) assert.ok(!JSON.stringify(req.headers).includes(value));
     calls.push(req.method + " " + req.url);
     if (req.url === "/login" && req.method === "GET") return res.end('<input name="SESSIONID" type="hidden" value="s">');
@@ -78,7 +82,7 @@ try {
   });
   await once(origin.listen(0, "127.0.0.1"), "listening");
   proxy = spawn(binary, ["--exact", "tests::loopback_fixture", "--ignored", "--nocapture"], {
-    cwd: dir, env: { WILMAI_TENANT_HOST: school, FIXTURE_PORT: String(origin.address().port) },
+    cwd: dir, env: { WILMAI_DIAGNOSTICS: "1", WILMAI_TENANT_HOST: school, FIXTURE_PORT: String(origin.address().port) },
   });
   let output = "";
   proxy.stderr.on("data", (chunk) => { output += chunk; });
@@ -93,9 +97,29 @@ try {
   });
   const env = {
     PATH: process.env.PATH, NODE_EXTRA_CA_CERTS: roots, WILMAI_NO_UPDATE_CHECK: "1", WILMAI_NO_BROWSER: "1",
-    WILMAI_CONFIG_PATH: join(dir, "config.json"), WILMAI_PROXY: "https://localhost:" + port, WILMAI_PROXY_TOKEN: token,
+    WILMAI_CONFIG_PATH: join(dir, "config.json"), WILMAI_PROXY: (wss ? "wss" : "https") + "://localhost:" + port, WILMAI_PROXY_TOKEN: token,
     WILMA_TENANT: "https://" + school, WILMA_USERNAME: "fictional", WILMA_PASSWORD: "fixture-password",
   };
+  let upgrades = 0;
+  if (wss) {
+    // Managed egress sees only the outer CONNECT. TLS remains verified on both legs.
+    egress = createEgress();
+    egress.on("connect", (req, downstream, head) => {
+      assert.equal(req.url, "localhost:" + port);
+      assert.equal(req.headers["x-wilma-proxy-token"], undefined);
+      assert.equal(req.headers["proxy-authorization"], undefined);
+      const upstream = connect(Number(port), "127.0.0.1", () => {
+        upgrades++;
+        downstream.write("HTTP/1.1 200 Connection Established\r\n\r\n");
+        upstream.write(head);
+        downstream.pipe(upstream).pipe(downstream);
+      });
+      downstream.on("error", () => upstream.destroy());
+      upstream.on("error", () => downstream.destroy());
+    });
+    await once(egress.listen(0, "127.0.0.1"), "listening");
+    env.WILMAI_PROXY_UPSTREAM = "http://127.0.0.1:" + egress.address().port;
+  }
   async function run(extra, success = false) {
     const result = await promisify(execFile)(process.execPath, [cli, "students", "--debug", "--json"], {
       env: { ...env, ...extra }, timeout: 15000,
@@ -103,12 +127,17 @@ try {
     assert.equal(result.killed ?? false, false);
     for (const secret of [...credentials, "fixture-password", "hidden-value"]) assert.ok(!(result.stdout + result.stderr).includes(secret));
     const body = JSON.parse(result.stdout);
-    if (success) assert.equal(body.students[0].studentNumber, "1234");
+    if (success) assert.equal(body.students?.[0].studentNumber, "1234", JSON.stringify(body));
     else assert.equal(body.status, "error");
     return body;
   }
-  for (const endpoint of ["", "http://localhost", "https://user:hidden-value@localhost", "https://localhost/?hidden-value", "socks5://localhost"]) {
+  for (const endpoint of ["ws://localhost", "wss://localhost/path", "", "http://localhost", "https://user:hidden-value@localhost", "https://localhost/?hidden-value", "socks5://localhost"]) {
     assert.equal((await run({ WILMAI_PROXY: endpoint })).cause, "PROXY_CONFIG");
+  }
+  if (wss) {
+    assert.equal((await run({ WILMAI_PROXY_TOKEN: undefined })).cause, "PROXY_CONFIG");
+    assert.equal((await run({ WILMAI_PROXY_TOKEN: "hsurr:hidden-value\r\n" })).cause, "PROXY_CONFIG");
+    assert.equal((await run({ WILMAI_PROXY_UPSTREAM: "file:///tmp" })).cause, "PROXY_CONFIG");
   }
   assert.equal((await run({ WILMAI_PROXY: undefined })).cause, "PROXY_CONFIG");
   assert.equal((await run({ WILMAI_PROXY_TOKEN: "hidden-value invalid" })).cause, "PROXY_CONFIG");
@@ -116,6 +145,7 @@ try {
   assert.equal((await run({ WILMA_TENANT: "https://localhost:" + origin.address().port })).cause, "PROXY_CONNECTION");
   assert.equal((await run({ WILMA_TENANT: "http://localhost:" + origin.address().port })).cause, "PROXY_CONFIG");
   assert.equal((await run({ WILMAI_PROXY_TOKEN: "hidden-value" })).cause, "PROXY_CONNECTION");
+  if (wss) assert.equal((await run({ WILMA_TENANT: "https://other.inschool.fi" })).cause, "PROXY_CONNECTION");
   assert.equal((await run({ WILMA_TENANT: "https://other.invalid" })).cause, "PROXY_CONNECTION");
   // Trust only one of the two TLS peers. Both cases must fail closed.
   for (const peer of ["proxy", "school"]) {
@@ -123,6 +153,7 @@ try {
   }
   assert.deepEqual(calls, []);
   await run({}, true);
+  if (wss) assert.ok(upgrades > 0);
   await run({ WILMAI_PROXY_TOKEN: legacy }, true);
   manage("revoke", "legacy");
   assert.equal((await run({ WILMAI_PROXY_TOKEN: legacy })).cause, "PROXY_CONNECTION");
@@ -163,18 +194,43 @@ try {
     await once(idle, "secureConnect");
     await once(idle, "close");
     assert.ok(Date.now() - started < 7500, "unauthenticated connection timed out");
+    const beforeProbes = calls.length;
+    async function probe(header, upgrade = false) {
+      const socket = open();
+      held.push(socket);
+      await once(socket, "secureConnect");
+      const extra = upgrade ? "Connection: Upgrade\r\nUpgrade: websocket\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n" : "";
+      socket.write(`GET /v1/${upgrade ? "ws" : "auth"}-check HTTP/1.1\r\nHost: localhost\r\n${extra}${header}\r\n\r\n`);
+      const [data] = await once(socket, "data");
+      const response = data.toString();
+      if (response.startsWith("HTTP/1.1 101 ")) {
+        assert.match(response, /Sec-WebSocket-Accept: s3pPLMBiTxaQ9kYGzzhZRbK\+xOo=/);
+        socket.write(Buffer.from([0x81, 0x84, 1, 2, 3, 4, 113, 107, 109, 99]));
+        const frames = [];
+        for await (const frame of socket) frames.push(frame);
+        assert.equal(Buffer.concat(frames).toString("hex"), "8104706f6e67880203e8");
+      }
+      return Number(response.split(" ")[1]);
+    }
+    assert.equal(await probe(`Proxy-Authorization: ${second}`), 204);
+    assert.equal(await probe(`X-Wilma-Proxy-Token: ${second}`), 204);
+    assert.equal(await probe(`Proxy-Authorization: Bearer ${second}`, true), 101);
+    assert.equal(calls.length, beforeProbes);
     const another = issue("create", "calendar");
     credentials.push(another);
     for (let i = 0; i < 8; i++) await tunnel(second, 200);
     await tunnel(second, 429);
     await tunnel(another, 200);
+    // Fifth rejected credential starts the shared source cooldown. Run it last.
+    assert.equal(await probe("Proxy-Authorization: invalid", true), 401);
   } finally {
     for (const socket of held) socket.destroy();
   }
   for (const value of [school, ...credentials, "hidden-value", "fixture-password", "127.0.0.1"]) assert.ok(!output.includes(value));
-  console.log("proxy: CLI login, MCP resume, TLS checks, auth timeout, per-token limits, policy and redaction passed");
+  console.log(wss ? "WSS" : "CONNECT", "proxy: CLI login, MCP resume, TLS checks, auth timeout, per-token limits, policy and redaction passed");
 } finally {
   await mcp?.close();
+  egress?.close();
   proxy?.kill();
   origin?.closeAllConnections();
   origin?.close();

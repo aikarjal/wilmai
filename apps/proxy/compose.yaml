@@ -2,6 +2,7 @@ services:
   proxy:
     build: .
     environment:
+      WILMAI_DIAGNOSTICS: "${WILMAI_DIAGNOSTICS:-0}"
       WILMAI_TENANT_HOST: "${WILMAI_TENANT_HOST:?Set the exact school hostname}"
     ports:
       - "${WILMAI_BIND_IP:-127.0.0.1}:443:8443"

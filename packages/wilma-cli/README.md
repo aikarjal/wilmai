@@ -152,6 +152,8 @@ In JSON, transport failures have the code `network`, with the underlying `cause`
 - Bulletin links are fetched only from public websites (never local or private network addresses), without your Wilma login.
 - Commands cover every child; `--student <number|name>` narrows to one.
 
-## Developer deployments
+## If a city blocks an agent
 
-If Wilma refuses the network before login, stop retrying and check with the school. Where permitted, see the [self-hosted HTTPS proxy guide](https://github.com/aikarjal/wilmai/tree/main/apps/proxy) for opt-in agent and Node deployments. A hosted proxy is planned and currently unavailable.
+Most users can leave the default direct connection in place. Each city sets its own Wilma access policy, so Muse or Instinct may work in one city and be refused in another. On `login_blocked`, stop retrying and check the school's allowed networks. A password error or timeout alone does not establish a block.
+
+Only for a blocked tenant, where the school and provider permit it, see the [self-hosted proxy guide](https://github.com/aikarjal/wilmai/tree/main/apps/proxy). There is no shared hosted service. Set `WILMAI_PROXY` privately for the CLI or MCP process. Use `https://` for CONNECT or `wss://` for secure WebSockets with a compatible relay. Supply `WILMAI_PROXY_TOKEN` through the secret store. For WSS vault substitution, scope the raw token to the gateway host and `X-Wilma-Proxy-Token` header. Set `WILMAI_PROXY_UPSTREAM` only if WSS requires an approved outbound proxy. Keep secrets out of chat and use a separate process for each tenant.

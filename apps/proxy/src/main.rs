@@ -1,5 +1,7 @@
-// Private, single-tenant HTTPS CONNECT relay. Only the outer TLS terminates here.
+// Private, single-tenant CONNECT and WebSocket relay. Only the outer TLS terminates here.
 // Never log a request, a peer address, an authorization header or a tunnel error.
+mod websocket;
+use websocket::Route;
 mod limits;
 use limits::Limits;
 use ring::digest::{digest, SHA256};
@@ -26,6 +28,7 @@ use tokio_rustls::{
 
 struct Policy {
     authority: String,
+    diagnostics: bool,
     #[cfg(test)]
     fixture: Option<u16>,
 }
@@ -44,33 +47,58 @@ impl Policy {
             return None;
         }
         Some(Self {
+            diagnostics: env::var("WILMAI_DIAGNOSTICS").as_deref() == Ok("1"),
             authority: format!("{host}:443"),
             #[cfg(test)]
             fixture: None,
         })
     }
 
-    fn check(&self, bytes: &[u8], registry: &str) -> Result<[u8; 32], u16> {
+    fn check(&self, bytes: &[u8], registry: &str) -> Result<([u8; 32], Route), u16> {
         let mut headers = [httparse::EMPTY_HEADER; 32];
         let mut req = httparse::Request::new(&mut headers);
         if !matches!(req.parse(bytes), Ok(httparse::Status::Complete(n)) if n == bytes.len())
             || req.version != Some(1)
-            || req.method != Some("CONNECT")
         {
             return Err(400);
         }
+        let route = match (req.method, req.path) {
+            (Some("CONNECT"), _) => Route::Connect,
+            (Some("GET"), Some("/v1/auth-check")) if self.diagnostics => Route::Auth,
+            (Some("GET"), Some("/v1/ws-check")) if self.diagnostics => {
+                Route::Check(websocket::handshake(req.headers)?)
+            }
+            (Some("GET"), Some(path)) if path.starts_with("/v1/tunnel/") => {
+                Route::Tunnel(websocket::handshake(req.headers)?)
+            }
+            _ => return Err(400),
+        };
+        let probe = matches!(route, Route::Auth | Route::Check(_));
+        let upgrade = matches!(route, Route::Tunnel(_));
+        let denied = if probe || upgrade { 401u16 } else { 407u16 };
         let mut auth = None;
         for header in req.headers.iter() {
-            if header.name.eq_ignore_ascii_case("proxy-authorization")
-                && auth.replace(header.value).is_some()
-            {
-                return Err(400);
+            if upgrade && header.name.eq_ignore_ascii_case("origin") {
+                return Err(403);
             }
-            if [
+            if (!upgrade && header.name.eq_ignore_ascii_case("proxy-authorization"))
+                || ((probe || upgrade) && header.name.eq_ignore_ascii_case("x-wilma-proxy-token"))
+            {
+                if auth.replace(header.value).is_some() {
+                    return Err(400);
+                }
+            } else if (probe || upgrade)
+                && header.name.eq_ignore_ascii_case("content-length")
+                && header.value == b"0"
+            {
+                continue;
+            } else if [
                 "content-length",
                 "transfer-encoding",
                 "authorization",
+                "proxy-authorization",
                 "cookie",
+                "x-wilma-proxy-token",
             ]
             .iter()
             .any(|name| header.name.eq_ignore_ascii_case(name))
@@ -78,11 +106,14 @@ impl Policy {
                 return Err(400);
             }
         }
-        let secret = auth
-            .and_then(|v| v.strip_prefix(b"Bearer "))
-            .ok_or(407u16)?;
+        let value = auth.ok_or(denied)?;
+        let secret = match value.strip_prefix(b"Bearer ") {
+            Some(token) if !upgrade => token,
+            None if probe || upgrade => value,
+            _ => return Err(denied),
+        };
         if secret.len() != 64 || !secret.iter().all(u8::is_ascii_hexdigit) {
-            return Err(407);
+            return Err(denied);
         }
         let hash = digest(&SHA256, secret);
         let hex = hash
@@ -92,16 +123,21 @@ impl Policy {
             .collect::<String>();
         let mut matched = subtle::Choice::from(0);
         for line in registry.lines() {
-            let (_, stored) = line.split_once(' ').ok_or(407u16)?;
+            let (_, stored) = line.split_once(' ').ok_or(denied)?;
             matched |= stored.as_bytes().ct_eq(hex.as_bytes());
         }
         if !bool::from(matched) {
-            return Err(407);
+            return Err(denied);
         }
-        if req.path != Some(self.authority.as_str()) {
+        let target = if upgrade {
+            req.path.and_then(|path| path.strip_prefix("/v1/tunnel/"))
+        } else {
+            req.path
+        };
+        if !probe && target != Some(self.authority.as_str()) {
             return Err(403);
         }
-        Ok(hash.as_ref().try_into().unwrap())
+        Ok((hash.as_ref().try_into().unwrap(), route))
     }
 }
 
@@ -134,7 +170,7 @@ async fn connect(policy: &Policy) -> io::Result<TcpStream> {
 async fn authenticate(
     client: &mut tokio_rustls::server::TlsStream<TcpStream>,
     policy: &Policy,
-) -> io::Result<Result<[u8; 32], u16>> {
+) -> io::Result<Result<([u8; 32], Route), u16>> {
     let mut buf = [0; 8192];
     let mut size = 0;
     while !buf[..size].ends_with(b"\r\n\r\n") {
@@ -155,6 +191,8 @@ async fn refuse(
 ) -> io::Result<()> {
     let challenge = if code == 407 {
         "Proxy-Authenticate: Bearer\r\n"
+    } else if code == 401 {
+        "WWW-Authenticate: Bearer\r\nCache-Control: no-store\r\n"
     } else {
         ""
     };
@@ -219,10 +257,10 @@ async fn serve(listener: TcpListener, policy: Policy, tls: TlsAcceptor) -> io::R
             let Ok(Ok((mut client, result))) = timeout(Duration::from_secs(5), auth).await else {
                 return;
             };
-            let digest = match result {
+            let (digest, route) = match result {
                 Ok(hash) => hash,
                 Err(code) => {
-                    if code == 407 {
+                    if matches!(code, 401 | 407) {
                         limits.failed(ip, Instant::now());
                     }
                     let _ = timeout(Duration::from_secs(1), refuse(&mut client, code)).await;
@@ -235,11 +273,33 @@ async fn serve(listener: TcpListener, policy: Policy, tls: TlsAcceptor) -> io::R
                 return;
             };
             drop((global, source));
+            match route {
+                Route::Auth => {
+                    let _=timeout(Duration::from_secs(1),async {
+                        client.write_all(b"HTTP/1.1 204 No Content\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n").await?;
+                        client.shutdown().await
+                    }).await;
+                    return;
+                }
+                Route::Check(accept) => {
+                    let _ = timeout(Duration::from_secs(5), websocket::check(client, accept)).await;
+                    return;
+                }
+                _ => {}
+            }
             let Ok(Ok(mut upstream)) = timeout(Duration::from_secs(10), connect(&policy)).await
             else {
                 let _ = timeout(Duration::from_secs(1), refuse(&mut client, 502)).await;
                 return;
             };
+            if let Route::Tunnel(accept) = route {
+                let _ = timeout(
+                    Duration::from_secs(600),
+                    websocket::relay(client, accept, upstream),
+                )
+                .await;
+                return;
+            }
             let tunnel = async {
                 client
                     .write_all(b"HTTP/1.1 200 Connection Established\r\n\r\n")
@@ -269,6 +329,39 @@ mod tests {
     }
 
     #[test]
+    fn websocket_requires_one_scoped_token_and_exact_destination() {
+        let mut policy = Policy::new("example.inschool.fi").unwrap();
+        policy.diagnostics = false;
+        let registry = "muse ffe054fe7ae0cb6dc65c3af9b61d5209f439851db43d0ba5997337df154668eb";
+        let request = format!(concat!(
+            "GET /v1/tunnel/example.inschool.fi:443 HTTP/1.1\r\nHost: relay.example.org\r\n",
+            "Connection: keep-alive, Upgrade\r\nUpgrade: websocket\r\nSec-WebSocket-Version: 13\r\n",
+            "Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nX-Wilma-Proxy-Token: {}\r\n\r\n"
+        ), "a".repeat(64));
+        assert_eq!(
+            policy.check(request.as_bytes(), registry).unwrap().1,
+            Route::Tunnel("s3pPLMBiTxaQ9kYGzzhZRbK+xOo=".into())
+        );
+        assert_eq!(policy.check(request.as_bytes(), ""), Err(401));
+        for (from, to, status) in [
+            ("example.inschool.fi", "other.inschool.fi", 403),
+            (":443", ":8443", 403),
+            (":443", ":443?url=other", 403),
+            ("Host:", "Origin: https://example.org\r\nHost:", 403),
+            ("Host:", "X-Wilma-Proxy-Token: invalid\r\nHost:", 400),
+            ("Host:", "Cookie: denied\r\nHost:", 400),
+            ("X-Wilma-Proxy-Token:", "Proxy-Authorization: Bearer", 400),
+            ("Version: 13", "Version: 12", 400),
+            ("dGhl", "@@@@", 400),
+        ] {
+            assert_eq!(
+                policy.check(request.replace(from, to).as_bytes(), registry),
+                Err(status)
+            );
+        }
+    }
+
+    #[test]
     fn only_the_configured_school_with_one_valid_token() {
         let token = "a".repeat(64);
         let policy = Policy::new("example.inschool.fi").unwrap();
@@ -276,6 +369,39 @@ mod tests {
 
         let request = format!("CONNECT example.inschool.fi:443 HTTP/1.1\r\nProxy-Authorization: Bearer {token}\r\n\r\n");
         assert!(policy.check(request.as_bytes(), registry).is_ok());
+        let mut policy = policy;
+        policy.diagnostics = false;
+        let probe = format!("GET /v1/auth-check HTTP/1.1\r\nProxy-Authorization: {token}\r\n\r\n");
+        assert_eq!(policy.check(probe.as_bytes(), registry), Err(400));
+        policy.diagnostics = true;
+        assert_eq!(
+            policy.check(probe.as_bytes(), registry).unwrap().1,
+            Route::Auth
+        );
+        assert_eq!(policy.check(probe.as_bytes(), ""), Err(401));
+        for (from, to) in [
+            ("GET", "POST"),
+            ("auth-check", "auth-check?url=x"),
+            ("auth-check", "ws-check"),
+            (
+                "Proxy-Authorization",
+                "X-Wilma-Proxy-Token: invalid\r\nProxy-Authorization",
+            ),
+            (
+                "Proxy-Authorization",
+                "Transfer-Encoding: chunked\r\nProxy-Authorization",
+            ),
+        ] {
+            assert_eq!(
+                policy.check(probe.replace(from, to).as_bytes(), registry),
+                Err(400)
+            );
+        }
+        assert_eq!(
+            policy.check(request.replace("Bearer ", "").as_bytes(), registry),
+            Err(407)
+        );
+
         for (from, to, code) in [
             ("example.", "other.", 403),
             (":443", ":80", 403),

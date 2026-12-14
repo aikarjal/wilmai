@@ -1,21 +1,33 @@
 # Self-hosted HTTPS proxy for WilmAI
 
-For developers running the CLI, stdio MCP server or Node client on a network that cannot reach an otherwise accessible Wilma tenant. Use only where the school and network operator allow this route. Check access with the operator first. A VPS may also be refused by the tenant.
+**Start with direct access.** Most users can skip this guide. Each city or school sets its own Wilma access policy. Even the same Muse or Instinct runtime can work for one tenant and be blocked by another. On `login_blocked`, stop retrying. The server refused the network before receiving a password. Check the school's rules and use an allowed network first. A password error, MFA prompt or timeout alone does not establish a block.
 
-**Availability.** Build the relay from this repository. Connect with CLI 2.6.0 or later (including MCP) or `@wilm-ai/wilma-client` 1.11.0 or later. Operators run their own relay and issue their own tokens. A hosted service is planned, subject to privacy, data processing and abuse prevention review. WilmAI provides no shared endpoint, sign-up or access tokens.
+Only use a relay for a blocked tenant where the school, network operator and agent provider permit it. The operator supplies the server and issues tokens. A shared hosted service is planned, subject to privacy, data processing and abuse prevention review. WilmAI supplies no shared endpoint or tokens.
 
 ## Connect an agent
 
-If you already operate an HTTPS forward proxy supporting CONNECT, skip the server setup. Configure the process launching `wilma` or `wilma mcp` with these environment variables.
+| Situation | Configuration | Minimum CLI/MCP and Node client |
+| --- | --- | --- |
+| Direct access works | Leave all proxy variables unset | No proxy support needed |
+| Approved HTTPS forward proxy | `WILMAI_PROXY=https://relay.example.org` for CONNECT | 2.6.0 and 1.11.0 |
+| Managed agent needs a WebSocket handshake | `WILMAI_PROXY=wss://relay.example.org` with a WSS-capable relay (this source, 0.2.0+) | 2.7.0 and 1.12.0 |
 
-| Name | Value |
-| --- | --- |
-| `WILMAI_PROXY` | HTTPS origin such as `https://relay.example.org`, optionally with a port. No path, query or credentials. |
-| `WILMAI_PROXY_TOKEN` | Raw bearer token from the operator's secret store. Required by this relay. Omit for an existing proxy that needs no token. |
+Use your own gateway origin, optionally with a port. Omit paths, queries and credentials. If you have a compatible proxy, skip server setup. Otherwise [install the relay](#set-up-a-private-relay) and issue one token per agent. The installer outputs an HTTPS origin for CONNECT. For WSS change the scheme to `wss://` and follow the vault instructions below.
 
-For Muse, Instinct or another agent, the runtime must let you configure these variables privately and connect to the proxy. Use a separate process for each tenant. Never put secrets in prompts, command arguments or checked-in configuration. Restart the process and try `wilma students` or the MCP tool `wilma_account` with a configured account. Neither sends a message.
+For CONNECT, supply the raw token in `WILMAI_PROXY_TOKEN`. The client adds the Bearer prefix in `Proxy-Authorization`. This relay requires authentication. Omit the token only for a different proxy that does not require one.
 
-Leave both variables unset for direct access. WilmAI doesn't select a proxy from generic environment variables. Once enabled, the setting applies to all Wilma sessions in the process, including login. A failed tunnel never falls back to direct access. Third-party downloads and update checks remain separate. This does not configure a browser or WilmAI Home.
+Set variables privately for the process launching `wilma` or `wilma mcp`. They affect all Wilma sessions there, so isolate the affected tenant in a separate process. Never put secrets in prompts, command arguments or checked-in files. WilmAI does not automatically select a proxy from generic environment variables. Failed tunnels never fall back to direct access. Third-party downloads and update checks remain separate. This does not configure a browser or WilmAI Home.
+
+## Managed agents and WebSockets
+
+Muse worked with the following configuration in a live schedule test. For Instinct or another agent, first confirm the provider supports WebSocket upgrades, binary frames, a separate TLS session to the school and the required credential placement. A diagnostic handshake alone cannot verify school login.
+
+1. Set `WILMAI_PROXY=wss://relay.example.org` using your own gateway hostname. Omit the path. An `https://` origin continues to select CONNECT.
+2. Store the raw relay token in the agent vault. Scope it to the gateway host and the complete `X-Wilma-Proxy-Token` header value on the HTTPS upgrade. Set `WILMAI_PROXY_TOKEN` to the vault placeholder, or use the raw token in a private environment without header substitution.
+3. If the agent requires an outbound HTTP or HTTPS proxy, explicitly pass its URL as `WILMAI_PROXY_UPSTREAM` in the same process. For example, copy the runtime's approved `HTTPS_PROXY` value privately. Leave this unset for direct access to the gateway. Node clients can use `createProxyTransport(wssOrigin, token, upstream)`.
+4. Restart the CLI or MCP process. A fresh Wilma login can sign the user out on other devices. Run `wilma schedule today --json` or the read-only MCP tool `wilma_schedule`. Keep the output private. A vault that can only insert Wilma login credentials by inspecting HTTP requests cannot insert them inside the encrypted school connection.
+
+The client requests `/v1/tunnel/<school-host>:443` over WSS, verifies the gateway certificate and then verifies the school's certificate inside the binary stream. The relay permits only its configured school. It sees connection metadata and the proxy token during authentication. The client never retries over a different transport. The WSS route is independent of the optional diagnostics.
 
 ## Set up a private relay
 
@@ -30,7 +42,7 @@ Start with a dedicated Ubuntu 24.04 or 26.04 server running systemd and Python 3
 1. Keep SSH restricted to your administration network. Prefer limiting TCP 443 to known clients when possible. For changing client addresses see [public HTTPS](#public-https-for-private-agents). Allow TCP 80 for [Let's Encrypt HTTP validation](https://letsencrypt.org/docs/challenge-types/#http-01-challenge). Certbot needs that port free during issuance and renewal. The wizard leaves firewall and DNS settings alone.
 2. Enter one tenant such as `school.inschool.fi`, your proxy hostname and the local IPv4 to bind. The default `127.0.0.1` is local only. Remote agents need a reachable, access-controlled interface.
 3. Review the settings. Certbot handles certificate issuance and prompts for any required account setup. The wizard starts Docker Compose and checks TLS, authentication and rejection of an unapproved host without contacting Wilma.
-4. Type agent names such as `muse instinct`. Copy each pair of environment variables into that agent's private runtime settings. Tokens are displayed once. If you skip this step the new relay denies all clients until you create a token.
+4. Type agent names such as `muse instinct`. Use the [agent configuration](#connect-an-agent) for the chosen transport. Tokens are displayed once. If you skip this step the new relay denies all clients until you create a token.
 
 Keep the installation under root control. The timer runs Certbot and a [deploy hook](https://eff-certbot.readthedocs.io/en/stable/using.html#renewing-certificates) for this hostname installs the renewed key pair, restarts the container and checks TLS. The restart interrupts existing tunnels. A failed health check restores the previous pair. Investigate failed renewals before expiry. Removing an installation also requires removing its `/etc/letsencrypt/renewal-hooks/deploy/wilmai-<hostname>` hook. Keep the host and image patched.
 
@@ -73,7 +85,7 @@ For authorized agents without stable outbound IPs, the TLS endpoint can be inter
 | Resource | Limit |
 | --- | --- |
 | New connections per source IP | Burst of 30, replenished by one each second |
-| Simultaneous authentication attempts | 6 per IP and 32 total, with 5 seconds for TLS and CONNECT |
+| Simultaneous authentication attempts | 6 per IP and 32 total, with 5 seconds for TLS and the initial request |
 | Failed authentication | 5 missing or invalid credentials in a 30-second window trigger a 30-second pause for that IP |
 | Authenticated tunnels | 8 per token and 64 total, including upstream connection attempts |
 | Upstream connection and tunnel lifetime | 10 seconds to connect and 10 minutes per tunnel |
@@ -93,7 +105,7 @@ sudo ./proxyctl token rotate muse
 sudo ./proxyctl token revoke instinct
 ```
 
-Create and rotate print private credentials. Use a private terminal without output logging. Only a name and a SHA-256 digest of each randomly generated 256-bit token are stored in `secrets/tokens`. If a secret is lost, rotate it and update that agent. Changes apply on the next CONNECT. Existing tunnels can stay open for up to ten minutes. To end all tunnels immediately after a revocation run `sudo docker compose restart proxy`.
+Create and rotate print private credentials. Use a private terminal without output logging. Only a name and a SHA-256 digest of each randomly generated 256-bit token are stored in `secrets/tokens`. If a secret is lost, rotate it and update that agent. Changes apply on the next CONNECT or WebSocket handshake. Existing tunnels can stay open for up to ten minutes. To end all tunnels immediately after a revocation run `sudo docker compose restart proxy`.
 
 ## Bring your own certificate or upgrade a private installation
 
@@ -108,7 +120,7 @@ For an older relay, preserve the existing `.env` and `secrets/` directory, updat
 ## Boundaries
 
 - One exact lowercase school hostname under `inschool.fi`, port 443, public IPv4 upstream. Other tenants, custom domains and cross-host login flows need a different deployment.
-- The client verifies both TLS connections independently. The relay authenticates CONNECT and forwards encrypted bytes. It has no Wilma decryption key and writes no traffic logs. The operator can still observe the client IP, proxy token, destination, timing and volume. A host administrator can enable recording and providers may retain metadata.
+- The client verifies both TLS connections independently. The relay authenticates CONNECT or the WebSocket handshake and forwards encrypted bytes. It has no Wilma decryption key and writes no traffic logs. The operator can still observe the client IP, proxy token, destination, timing and volume. A host administrator can enable recording and providers may retain metadata.
 - Limit credentials to trusted clients. Anyone with an active token can open a tunnel to the configured endpoint. Multiple sites may share that IP and the relay cannot enforce the site inside encrypted traffic. A public service would require separate access controls, abuse handling, and privacy and data processing review.
 - For `PROXY_CONFIG`, check the endpoint and any empty variables. For `PROXY_CONNECTION`, check reachability, both certificate chains, token and exact tenant. Keep certificate verification enabled.
 
@@ -119,7 +131,11 @@ Pass the transport explicitly. Close it when all work with the session has finis
 ```ts
 import { createProxyTransport, WilmaClient } from "@wilm-ai/wilma-client";
 
-const transport = createProxyTransport(process.env.WILMAI_PROXY!, process.env.WILMAI_PROXY_TOKEN);
+const transport = createProxyTransport(
+  process.env.WILMAI_PROXY!,
+  process.env.WILMAI_PROXY_TOKEN,
+  process.env.WILMAI_PROXY_UPSTREAM,
+);
 try {
   const client = await WilmaClient.login(profile, undefined, { transport });
   // Use the client here.
@@ -127,3 +143,12 @@ try {
   await transport.close();
 }
 ```
+
+## Diagnose a managed agent connection
+
+For a temporary compatibility check, set `WILMAI_DIAGNOSTICS=1` in the Compose environment and recreate the proxy. This interrupts existing connections. Remove the setting and recreate the proxy after testing. Both routes are disabled by default.
+
+- `GET /v1/auth-check` returns 204 with valid credentials.
+- `GET /v1/ws-check` requires a WebSocket upgrade over HTTPS. On 101, send the single text message `ping` within five seconds. The gateway replies `pong` and closes.
+
+For the checks, use exactly one of `Proxy-Authorization` or `X-Wilma-Proxy-Token` with the raw token or its Bearer form. Missing or invalid credentials return 401 on a well-formed probe. The same rate limits apply as for CONNECT. Keep vault credentials scoped to your gateway, disable redirects and never print request headers. These probes stay on the gateway. They cannot establish a Wilma connection or verify whether a provider permits carrying TLS over WebSockets. The normal CONNECT protocol still requires `Proxy-Authorization: Bearer <token>`.
