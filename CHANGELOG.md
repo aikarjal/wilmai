@@ -1,6 +1,10 @@
 # Changelog
 
-## 2.8.0 (unreleased)
+## Unreleased
+
+- The CLI and MCP login page warn when a school address uses unencrypted HTTP. Scripts receive the warning on stderr and direct requests continue as before.
+
+## 2.8.0 (2026-12-14)
 
 _Releases: wilma-cli, MCP server, Claude Desktop extension, plugin and wilma skill 2.8.0, wilma-client 1.12.1, self-hosted relay 0.3.0 and WilmAI Home 0.5.0 Beta._
 
@@ -8,7 +12,6 @@ _Releases: wilma-cli, MCP server, Claude Desktop extension, plugin and wilma ski
 
 ### Added
 
-- The CLI and MCP login page warn when a school address uses unencrypted HTTP. Scripts receive the warning on stderr and direct requests continue as before.
 - Direct access stays the default. Where a school permits a relay, [set up your own](https://github.com/aikarjal/wilmai/tree/main/apps/proxy#set-up-once). There is no shared hosted service.
 - CLI and local MCP users can run `wilma config proxy import FILE` or `wilma config proxy set` once as the user running the service. Use a protected token file, an environment variable or a vault helper. Check the actual worker with `wilma config proxy doctor --tenant HOST`. Existing environment settings still work.
 - Home has its own **Advanced → Wilma connection** settings and keychain entry. Set one gateway for all schools or override individual schools. Claude Desktop's packaged extension ignores saved CLI routes.
