@@ -13,16 +13,10 @@
  * page's share image and the front page's card), home-thumb-<lang>.png (the banner), home-parent-<lang>.png (both
  * children's week) and home-student-<lang>.png (a student's own Today), and the main README's assets/readme-home-top.png.
  *
- * Three screens come from the family set up otherwise: a message translated and its original (translating into
- * English, in Finnish too: the sample family comes with its English, so that needs no AI), and Today read by the AI
- * (OpenAI, with the key from 1Password: about 25 calls, a fraction of a cent, so it varies a little from run to run).
- *
- * Run it after the app's look changes (Google Chrome drives it; nothing is downloaded):
- *   op run --env-file apps/home/evals/keys.env -- pnpm --filter @wilm-ai/site capture:home-tour
- * CAPTURE_NO_AI=1 takes the AI's screen without AI, for trying the tour out (never for the site).
+ * The AI view uses the sample family's saved reading (apps/home/src/demo/tour.ts). All screens use No AI.
+ * Run with Google Chrome installed: pnpm --filter @wilm-ai/site capture:home-tour
  */
-import { spawn } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { createRequire } from "node:module";
 import { mkdir, writeFile } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -32,18 +26,10 @@ import sharp from "sharp";
 const SITE = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const HOME = resolve(SITE, "../home");
 const README_TOP = resolve(SITE, "../../assets/readme-home-top.png");
-const PORT = 5197;
-const APP = `http://127.0.0.1:${PORT}/`;
 const W = 1305, H = 816, DPR = 2;
 // A Wednesday morning in a school week: the sample family is built around "today".
 const NOW = new Date("2026-10-21T09:40:00+03:00");
 const LANGS = { en: "en-GB", fi: "fi-FI" };
-const KEY = process.env.OPENAI_API_KEY?.startsWith("sk-") ? process.env.OPENAI_API_KEY : null;
-if (!KEY && !process.env.CAPTURE_NO_AI) {
-  throw new Error("The AI's screen needs OpenAI: op run --env-file apps/home/evals/keys.env -- pnpm --filter @wilm-ai/site capture:home-tour");
-}
-/** How the app keeps the key (its store's scrambling), so it starts with OpenAI on. */
-const SECRET_PREFIX = /SECRET_PREFIX = "([^"]*)"/.exec(readFileSync(resolve(HOME, "src/data/store.ts"), "utf8"))[1];
 
 /** Each language's settings on top of the common ones, the message opened and answered, and the search. */
 const IN = {
@@ -51,17 +37,13 @@ const IN = {
   fi: { settings: {}, message: "Huomenna koulu alkaa", reply: "Kiitos tiedosta!", search: "koe" },
 };
 
-/** The app's dev server, on a port of its own, for as long as the capture runs. */
+// Use Home's own Vite installation and the port allocated to this server.
 async function startApp() {
-  const vite = spawn("pnpm", ["--dir", HOME, "exec", "vite", "--host", "127.0.0.1", "--port", String(PORT), "--strictPort"], { stdio: "ignore", detached: true });
-  for (let i = 0; i < 60; i += 1) {
-    try {
-      if ((await fetch(APP)).ok) return vite;
-    } catch {}
-    await new Promise((r) => setTimeout(r, 500));
-  }
-  process.kill(-vite.pid);
-  throw new Error("WilmAI Home's dev server didn't start");
+  const homeRequire = createRequire(resolve(HOME, "package.json"));
+  const { createServer } = await import(homeRequire.resolve("vite"));
+  const vite = await createServer({ root: HOME, envDir: false, server: { host: "127.0.0.1", port: 0, hmr: false } });
+  await vite.listen();
+  return vite;
 }
 
 /**
@@ -109,25 +91,27 @@ function typedIn(page, selector) {
 
 const manifest = {};
 
-async function capture(lang, locale) {
+async function capture(browser, app, lang, locale) {
   const out = resolve(SITE, "public/home-tour", lang);
   await mkdir(out, { recursive: true });
-  const browser = await chromium.launch({ channel: "chrome" });
   const words = IN[lang];
-  /**
-   * The sample family in a browser of its own, set up with `settings` (and the OpenAI key, `key`): the app's language,
-   * the light theme, and No AI chosen unless the AI is on (so the menu has no "Choose AI" cue).
-   */
-  async function family(settings, key = null) {
-    const context = await browser.newContext({ viewport: { width: W, height: H }, deviceScaleFactor: DPR, colorScheme: "light", locale, timezoneId: "Europe/Helsinki" });
-    await context.addInitScript(([language, extra, k, prefix]) => {
-      if (localStorage.getItem("wilmai.settings")) return;
-      localStorage.setItem("wilmai.settings", JSON.stringify({ language, theme: "light", aiProvider: k ? "openai" : "off", ...extra }));
-      if (k) localStorage.setItem("wilmai.openaiKey", btoa(String.fromCharCode(...new TextEncoder().encode(prefix + k))));
-    }, [lang, settings, key, SECRET_PREFIX]);
+  const blocked = new Set();
+  async function family(settings) {
+    const context = await browser.newContext({ viewport: { width: W, height: H }, deviceScaleFactor: DPR, colorScheme: "light", locale, timezoneId: "Europe/Helsinki", serviceWorkers: "block" });
+    // The sample family needs only local assets. Fail the capture if it tries a provider or the dev bridge.
+    await context.route("**/*", (route) => {
+      const url = new URL(route.request().url());
+      if (url.origin === app && !url.pathname.startsWith("/bridge/")) return route.continue();
+      blocked.add(url.origin === app ? "local bridge" : url.origin);
+      return route.abort();
+    });
+    await context.addInitScript(([origin, language, extra]) => {
+      if (location.origin !== origin || window !== window.top || localStorage.getItem("wilmai.settings")) return;
+      localStorage.setItem("wilmai.settings", JSON.stringify({ language, theme: "light", aiProvider: "off", updateChecks: false, ...extra }));
+    }, [app, lang, settings]);
     const p = await context.newPage();
     await p.clock.setFixedTime(NOW);
-    await p.goto(APP);
+    await p.goto(app);
     await p.locator(".wilmas-foot .linkish").click(); // Look around with a sample family
     await p.locator(".nav").waitFor();
     // Still: no transitions, carets or animations; and the menu's foot (the sample family's way out, the version) left
@@ -238,6 +222,7 @@ async function capture(lang, locale) {
   await savePng(await png(), resolve(SITE, `public/home-student-${lang}.png`));
 
   // A message in your language: the forest trip translated into English (in Finnish too), then its original.
+  await page.context().close();
   page = await family({ translateTo: "en" });
   await go("#/inbox");
   await page.locator(".inbox-list a.row").filter({ hasText: "Forest trip to Nuuksio" }).first().click();
@@ -247,34 +232,37 @@ async function capture(lang, locale) {
   await page.locator(".translated-note").waitFor({ state: "detached" });
   await shot("original", { main: ".main", reader: ".reader-wrap" });
 
-  // Today once the AI has read everything (OpenAI; in English it translates too): what needs you, and by when.
-  page = await family(words.settings, KEY);
-  if (KEY) {
-    const reading = () =>
-      page.evaluate(async () => {
-        const s = (await import("/src/data/store.ts")).getState();
-        return { busy: s.jevStatus.running || s.lunaStatus.running || s.translationStatus.running, done: s.lunaStatus.done, error: s.jevStatus.error || s.lunaStatus.error || s.translationStatus.error };
-      });
-    let quiet = 0;
-    for (let i = 0; i < 240 && quiet < 4; i += 1) {
-      await page.waitForTimeout(1000);
-      const r = await reading();
-      if (r.error) throw new Error(`The AI's reading failed: ${r.error}`);
-      quiet = !r.busy && r.done > 0 ? quiet + 1 : 0;
-    }
-    if (quiet < 4) throw new Error("The AI's reading didn't finish in four minutes");
-  } else console.warn(`${lang}/ai: without AI (CAPTURE_NO_AI), not for the site`);
+  // Show the saved reading through Home's feed and agenda, with the live provider still off.
+  await page.context().close();
+  page = await family(words.settings);
+  await page.evaluate(async () => {
+    const { setState } = await import("/src/data/store.ts");
+    const { tourReading } = await import("/src/demo/tour.ts");
+    setState(tourReading);
+  });
   await go("#/today");
+  await page.locator("#needs-h .count").filter({ hasText: /^9$/ }).waitFor();
+  await page.addStyleTag({ content: ".jev-hint { display: none !important; }" });
   await shot("ai", { main: ".main", days: ".sd-row", needs: ".card.needs" }, { full: true });
+  await page.context().close();
 
+  if (blocked.size) throw new Error(`Unexpected tour requests to ${[...blocked].join(", ")}`);
   manifest[lang] = plates;
-  await browser.close();
 }
 
-const app = await startApp();
+const vite = await startApp();
 try {
-  for (const [lang, locale] of Object.entries(LANGS)) await capture(lang, locale);
-  await writeFile(resolve(SITE, "lib/home-tour.json"), `${JSON.stringify({ window: [W * DPR, H * DPR], ...manifest })}\n`);
+  const app = new URL(vite.resolvedUrls.local[0]).origin;
+  // Don't inherit credentials from a developer's shell in the Chrome subprocess.
+  const env = Object.fromEntries(["HOME", "PATH", "TMPDIR", "TEMP", "TMP", "SystemRoot", "USERPROFILE", "LOCALAPPDATA"]
+    .filter((name) => process.env[name]).map((name) => [name, process.env[name]]));
+  const browser = await chromium.launch({ channel: "chrome", env });
+  try {
+    for (const [lang, locale] of Object.entries(LANGS)) await capture(browser, app, lang, locale);
+    await writeFile(resolve(SITE, "lib/home-tour.json"), `${JSON.stringify({ window: [W * DPR, H * DPR], ...manifest })}\n`);
+  } finally {
+    await browser.close();
+  }
 } finally {
-  process.kill(-app.pid);
+  await vite.close();
 }

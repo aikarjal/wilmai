@@ -23,12 +23,12 @@ static files and served by Cloudflare Workers.
   up to date with a new capture instead of a new recording. Seven parts: Today; Messages (the inbox, an answer typed,
   ⌘K search over it); a message translated and its original; Today read by the AI (what needs you, by when); the
   Week with a lesson's day open beside it; Grades; and the family's two schools' Wilmas, each signed in.
-  `op run --env-file apps/home/evals/keys.env -- pnpm --filter @wilm-ai/site capture:home-tour`
-  (scripts/capture-home-tour.mjs) starts the app's dev server and takes them with Google Chrome the same way as the
-  screenshots (sample family, clock frozen, No AI, the menu's foot left out; in English, translated into English,
-  which the sample family does without AI), 1305×816 at 2×. The AI's screen is read by OpenAI with the key from
-  1Password (about 25 calls, a fraction of a cent), so it varies a little from capture to capture; `CAPTURE_NO_AI=1`
-  takes it without AI, for trying the tour out only. It writes each screen at 2× (lossless) and 1× (phones), and in
+  Run `pnpm --filter @wilm-ai/site capture:home-tour` with Google Chrome and Home's dependencies installed.
+  The script starts a local dev server, freezes the clock on 21 October 2026 and captures the sample family at
+  1305×816 with AI turned off. It needs no credentials and blocks external requests and the local API bridge.
+  The AI screen uses saved sample results in `apps/home/src/demo/tour.ts`. If the sample messages or capture date
+  change, update that fixture and run `pnpm --dir apps/home exec tsx --test evals/demo-english.test.ts`.
+  The script writes each screen at 2× (lossless) and 1× (phones), and in
   `lib/home-tour.json` where each screen's parts are (Today's school days and Needs you, the inbox's rows and the
   answer, the search menu's field and results, the reader and its Show original, the week's days and the open day's
   schedule, the grade rows, the list of Wilmas), which the tour moves and lifts out as cards. A capture rewrites some
