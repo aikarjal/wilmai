@@ -34,7 +34,7 @@ A fast, modern Wilma app for students and parents: lessons, messages, homework, 
 [![npm version](https://img.shields.io/npm/v/%40wilm-ai%2Fwilma-cli?label=wilma-cli&color=1b2b34)](https://www.npmjs.com/package/@wilm-ai/wilma-cli)
 [![MIT license](https://img.shields.io/badge/license-MIT-ffd84d)](LICENSE)
 
-**[wilm.ai](https://wilm.ai)** (English and Finnish) · [Set up](#add-wilmai-to-your-assistant) · [WilmAI Home, the desktop app](#wilmai-home-the-desktop-app) · [Changelog](CHANGELOG.md)
+**[wilm.ai](https://wilm.ai)** (English and Finnish) · [Set up](#add-wilmai-to-your-assistant) · [WilmAI Home, the desktop app](#wilmai-home-the-desktop-app) · [Built with WilmAI](#built-with-wilmai) · [Changelog](CHANGELOG.md)
 
 > **You:** What do the kids have at school tomorrow?
 >
@@ -220,6 +220,35 @@ Working on WilmAI or releasing it: [DEVELOPING.md](DEVELOPING.md). Tests: [TESTI
 Mac (Apple Silicon, macOS 13.3 or later) and Windows 10 or 11. The installers aren't signed by Apple or Microsoft yet, so the first start needs one extra step: on a Mac, System Settings → Privacy & Security → Open Anyway (the install window has a link); on Windows, More info → Run anyway. On Windows, notifications and local AI aren't there yet.
 
 The source is in [`apps/home`](apps/home) (Tauri, React and Rust), with its own README for building and the eval suite that measures how well the AI reads school messages.
+
+## Built with WilmAI
+
+Parents and developers use WilmAI to connect Wilma to their own apps and AI assistants. Some combine school messages with email and WhatsApp for an evening briefing. Others put tomorrow's lessons on a kitchen display or add exam dates to the family calendar.
+
+WilmAI handles the Wilma login and gives your project structured school data. For an AI agent, start the [MCP server](#mcp-server) with `wilma mcp` so the agent can look up homework, lessons and messages. A script can read JSON from [CLI](#cli) commands like `wilma summary`, or you can use the [TypeScript client](packages/wilma-client) directly in your app.
+
+### Family briefings and assistants
+
+- **[Parent Recap](https://github.com/kinlace/parent-recap)** – Emails each parent a short evening brief in their own language from Wilma, school email, class WhatsApp groups, MyClub, Eepos and eVaka. Runs on the family's own Mac or Windows PC.
+- **[Parent Recap Docker](https://github.com/Ageral-Bao/parent-recap-docker)** – A Docker version of Parent Recap for a home server or NAS.
+- **[Parenting MCP](https://github.com/acidmole/parenting-mcp)** – Sends homework reminders, school schedules and weekly exam summaries to the family WhatsApp group.
+- **[Family Wilma](https://github.com/eerovil/family-wilma)** – Combines several Wilma accounts into one inbox and uses Claude to find events to add to Google Calendar.
+- **[Family Agent](https://github.com/henrijantti/family-agent-showcase)** – A showcase of how one family brings Wilma, MyClub, email and calendars together in Telegram and on a kitchen iPad.
+
+### Calendars
+
+- **[Wilmaton Wilma](https://github.com/Gerlitek/wilmaton-wilma)** – Adds exams and dates from teachers' messages to iCloud Calendar and turns weekly timetables into printable coloring pages.
+- **[wilma-icald](https://github.com/aok/wilma-rich-ical)** – Creates a calendar feed for each child with lessons, homework, exams and notes from teachers' messages.
+
+### Home Assistant and family dashboards
+
+- **[Wilma Briefing](https://github.com/ahellsten/wilma_briefing)** – Shows the next school day on a Home Assistant dashboard and sends a notification the evening before.
+- **[Wilma for Home Assistant](https://github.com/Arvekari/Wilma-HA)** – A Home Assistant integration built on a Python port of WilmAI's TypeScript client.
+- **[ha-ai](https://github.com/tonttu/ha-ai)** – Turns schedules, homework and AI summaries of school messages into Home Assistant cards for a kitchen wall display.
+- **[Nextday Dashboard](https://github.com/zenix/nextday)** – Shows Wilma schedules, homework and exams alongside Google Calendar, weather and public holidays on a self-hosted dashboard.
+- **[Infonäyttö](https://github.com/Bassomarsu/Infopaneeli)** – Puts Wilma messages and timetables, daycare schedules, electricity prices, weather and a shared family calendar on one screen.
+
+**Built something with WilmAI?** [Edit this README](https://github.com/aikarjal/wilmai/edit/main/README.md) and open a pull request with a link to your project and one sentence about what it does.
 
 ## Troubleshooting
 
