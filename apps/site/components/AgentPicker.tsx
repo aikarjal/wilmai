@@ -7,7 +7,6 @@ import AgentSetup, { type SetupLabels } from "./AgentSetup";
 
 export interface PickerLabels extends SetupLabels {
   picker: string;
-  terminalRow: string;
   phoneNote: string;
   phoneShare: string;
   phoneCopied: string;
@@ -16,7 +15,7 @@ export interface PickerLabels extends SetupLabels {
   comingLater: string;
 }
 
-type Item = { id: AgentId; logo: string; terminal?: boolean; guide: AgentGuide };
+type Item = { id: AgentId; logo: string; guide: AgentGuide };
 
 /**
  * Setup happens on a computer, so phones get a note with a way to send the
@@ -51,21 +50,26 @@ function PhoneNote({ labels }: { labels: PickerLabels }) {
   );
 }
 
+function guideFor(items: Item[], id: string) {
+  return items.find((item) => item.id === id || item.guide.modes?.alternatives.some((mode) => mode.id === id));
+}
+
 /**
  * Assistant picker with every setup guide on the page. The URL hash names the
  * open guide (/fi#chatgpt), so links to one assistant's steps can be shared.
  */
 export default function AgentPicker({ items, labels }: { items: Item[]; labels: PickerLabels }) {
-  const [activeId, setActiveId] = useState<AgentId>(items[0].id);
+  const [activeId, setActiveId] = useState<string>(items[0].id);
   const rootRef = useRef<HTMLDivElement>(null);
-  const active = items.find((item) => item.id === activeId) ?? items[0];
+  const active = guideFor(items, activeId) ?? items[0];
+  const modes = active.guide.modes;
+  const selected = modes?.alternatives.find((mode) => mode.id === activeId) ?? active.guide;
 
   useEffect(() => {
     // Opens a guide and shows it with its section heading ("Choose your assistant").
     const open = (id: string) => {
-      const match = items.find((item) => item.id === id);
-      if (!match) return false;
-      setActiveId(match.id);
+      if (!guideFor(items, id)) return false;
+      setActiveId(id);
       const target = rootRef.current?.closest("section") ?? rootRef.current;
       target?.scrollIntoView({ behavior: "smooth", block: "start" });
       return true;
@@ -88,7 +92,7 @@ export default function AgentPicker({ items, labels }: { items: Item[]; labels: 
     };
   }, [items]);
 
-  const choose = (id: AgentId) => {
+  const choose = (id: string) => {
     setActiveId(id);
     history.replaceState(null, "", `#${id}`);
   };
@@ -135,13 +139,8 @@ export default function AgentPicker({ items, labels }: { items: Item[]; labels: 
   return (
     <div className="picker" ref={rootRef}>
       <PhoneNote labels={labels} />
-      {/* The assistants first; Claude Code, Codex and the terminal get their own labelled row. */}
       <div className="picker-tiles" role="tablist" aria-label={labels.picker} onKeyDown={onKeyDown}>
-        {items.filter((item) => !item.terminal).map(tile)}
-        <span className="picker-row-label" aria-hidden="true">
-          {labels.terminalRow}
-        </span>
-        {items.filter((item) => item.terminal).map(tile)}
+        {items.map(tile)}
       </div>
       <div className="picker-panel" id="picker-panel" role="tabpanel" aria-labelledby={`tab-${active.id}`}>
         <div className="picker-panel-head">
@@ -151,7 +150,16 @@ export default function AgentPicker({ items, labels }: { items: Item[]; labels: 
           </h3>
           {active.guide.status ? <span className="status-chip">{active.guide.status}</span> : null}
         </div>
-        <AgentSetup guide={active.guide} labels={labels} />
+        {modes && (
+          <div className="setup-modes" role="group" aria-label={active.guide.name}>
+            {[{ id: active.id, label: modes.defaultLabel }, ...modes.alternatives].map(({ id, label }) => (
+              <button key={id} type="button" aria-pressed={id === activeId} onClick={() => choose(id)}>
+                {label}
+              </button>
+            ))}
+          </div>
+        )}
+        <AgentSetup key={activeId} guide={selected} labels={labels} />
         <p className="picker-help">
           {labels.help}{" "}
           <a href="https://github.com/aikarjal/wilmai/issues" target="_blank" rel="noreferrer">

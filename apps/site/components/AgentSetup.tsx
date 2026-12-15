@@ -1,4 +1,4 @@
-import type { Action, AgentGuide, SetupStep } from "../lib/agents";
+import type { Action, SetupGuide, SetupStep } from "../lib/agents";
 import CopyBlock from "./CopyBlock";
 
 export interface SetupLabels {
@@ -78,7 +78,7 @@ function Steps({ steps, labels }: { steps: SetupStep[]; labels: SetupLabels }) {
  * Renders an assistant's setup guide: the steps, a short note, then the
  * terminal ways to set it up, folded so they don't crowd the simple path.
  */
-export default function AgentSetup({ guide, labels }: { guide: AgentGuide; labels: SetupLabels }) {
+export default function AgentSetup({ guide, labels }: { guide: SetupGuide; labels: SetupLabels }) {
   return (
     <div className="setup">
       <p className="setup-summary">{guide.summary}</p>

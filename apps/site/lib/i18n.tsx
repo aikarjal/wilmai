@@ -53,14 +53,14 @@ export interface AssistantTourText {
 export interface Dictionary {
   meta: { title: string; description: string };
   hero: {
-    tapedNote: string;
+    tapedNote: ReactNode;
     h1Pre: string;
     h1Marker: string;
     /** Always visible under the headline; opens to `disclaimer`. */
     disclaimerShort: string;
     /** Also in the footer. */
     disclaimer: string;
-    sub: string;
+    sub: ReactNode;
     ctaPrimary: string;
     ctaSecondary: string;
     /** Before the row of assistant logos under the buttons. */
@@ -84,8 +84,6 @@ export interface Dictionary {
     showMessage: string;
     hideMessage: string;
     picker: string;
-    /** Above the second row of tiles: Claude Code, Codex, Terminal. */
-    terminalRow: string;
     /** Phones only: setup needs a computer. */
     phoneNote: string;
     phoneShare: string;
@@ -117,13 +115,18 @@ const en: Dictionary = {
       "WilmAI connects Wilma to Claude, ChatGPT and other AI assistants — schedules, homework, exams, messages, and news as one daily briefing for the whole family."
   },
   hero: {
-    tapedNote: "Free, and set up in a few minutes.",
+    tapedNote: <>Free <strong>MCP</strong> for Wilma</>,
     h1Pre: "Wilma access for ",
     h1Marker: "your AI assistant",
     disclaimerShort: "Independent project, not affiliated with Visma",
     disclaimer:
       "This is an independent open-source project by a parent, not affiliated with, endorsed by, or connected to Visma or the official Wilma service.",
-    sub: "Keeping up with school is work, especially with more than one kid. WilmAI lets Claude, ChatGPT and other assistants read Wilma, so you can ask in plain words and get one briefing for the whole family.",
+    sub: (
+      <>
+        <strong>Connect Wilma to Claude, ChatGPT or another AI assistant.</strong>{" "}
+        Ask about tomorrow’s lessons, homework and exams, or get one school briefing for the whole family.
+      </>
+    ),
     ctaPrimary: "Choose your assistant",
     ctaSecondary: "What can I ask?",
     worksWith: "Works with",
@@ -192,16 +195,15 @@ const en: Dictionary = {
     }
   },
   quickstart: {
-    eyebrow: "pick the one you use",
+    eyebrow: "Free and open source",
     title: "Choose your assistant",
-    lead: "Use the assistant you already have. Your Wilma login stays on your computer.",
+    lead: "Install the Claude Desktop extension for chat or the plugin for Cowork, Claude Code or ChatGPT. For other assistants that support local MCP servers, choose “Other assistants”.",
     copy: "Copy",
     copyMessage: "Copy message",
     copied: "Copied",
     showMessage: "Show the whole message",
     hideMessage: "Show less",
     picker: "Assistant",
-    terminalRow: "If you use a terminal",
     phoneNote: "Setup happens on your computer. Send yourself this link and open it there.",
     phoneShare: "Send yourself the link",
     phoneCopied: "Link copied",
@@ -265,8 +267,9 @@ const en: Dictionary = {
         q: "Which assistant should I use?",
         a: (
           <p>
-            The one you already use. Claude Desktop has the simplest setup: download one
-            file and open it. ChatGPT works through its desktop app, in Work mode. Agents with their own
+            The one you already use. For everyday chat, the <a href="#claude">Claude Desktop extension</a> is the simplest option.
+            For school briefings, try the plugin in <a href="#cowork">Cowork</a> or <a href="#claude-code">Claude Code</a>.
+            ChatGPT works through its desktop app, in Work mode. Agents with their own
             computer, like Grok Bot, Meta Muse and OpenClaw, can install WilmAI themselves.
           </p>
         )
@@ -318,11 +321,11 @@ const en: Dictionary = {
         )
       },
       {
-        q: "Do I need an account or a server?",
+        q: "Do I need to set up a server?",
         a: (
           <p>
-            No. WilmAI runs on your computer, or on your agent&apos;s computer. There is no
-            WilmAI server, no account, and nothing to sign up for.
+            No. The MCP server runs on your computer or your
+            agent&apos;s computer. Your assistant starts it for you.
           </p>
         )
       },
@@ -414,13 +417,18 @@ const fi: Dictionary = {
       "WilmAI yhdistää Wilman Claudeen, ChatGPT:hen ja muihin tekoälyavustajiin — lukujärjestykset, läksyt, kokeet, viestit ja tiedotteet yhtenä päivittäisenä koosteena koko perheelle."
   },
   hero: {
-    tapedNote: "Ilmainen, ja käytössä muutamassa minuutissa.",
+    tapedNote: <>Ilmainen <strong>MCP</strong>-palvelin Wilmalle</>,
     h1Pre: "Wilma suoraan ",
     h1Marker: "tekoälyavustajaasi",
     disclaimerShort: "Itsenäinen projekti, ei liity Vismaan",
     disclaimer:
       "Tämä on vanhemman tekemä itsenäinen avoimen lähdekoodin projekti. Kyseessä ei ole Visman tai virallisen Wilma-palvelun tekemä, tukema tai hyväksymä ratkaisu.",
-    sub: "Koulun kuulumisten mukana pysyminen on työtä, varsinkin kun lapsia on useampi. WilmAI antaa Clauden, ChatGPT:n ja muiden avustajien lukea Wilmaa, joten voit kysyä omin sanoin ja saada koko perheen kuulumiset yhteen koosteeseen.",
+    sub: (
+      <>
+        <strong>Yhdistä Wilma Claudeen, ChatGPT:hen tai muuhun tekoälyavustajaan.</strong>{" "}
+        Kysy huomisen oppitunneista, läksyistä ja kokeista tai pyydä kooste koko perheen koulukuulumisista.
+      </>
+    ),
     ctaPrimary: "Valitse avustajasi",
     ctaSecondary: "Mitä voin kysyä?",
     worksWith: "Toimii näiden kanssa",
@@ -489,16 +497,15 @@ const fi: Dictionary = {
     }
   },
   quickstart: {
-    eyebrow: "valitse se, jota käytät",
+    eyebrow: "Ilmainen ja avointa lähdekoodia",
     title: "Valitse avustajasi",
-    lead: "Käytä avustajaa, joka sinulla jo on. Wilma-tunnuksesi pysyvät omalla koneellasi.",
+    lead: "Claude Desktopin chattiin saat laajennuksen ja Coworkiin, Claude Codeen tai ChatGPT:hen lisäosan. Jos käytät paikallista MCP-palvelinta, valitse ”Muut avustajat”.",
     copy: "Kopioi",
     copyMessage: "Kopioi viesti",
     copied: "Kopioitu",
     showMessage: "Näytä koko viesti",
     hideMessage: "Näytä vähemmän",
     picker: "Avustaja",
-    terminalRow: "Jos käytät terminaalia",
     phoneNote: "Käyttöönotto tehdään tietokoneella. Lähetä tämä linkki itsellesi ja avaa se koneella.",
     phoneShare: "Lähetä linkki itsellesi",
     phoneCopied: "Linkki kopioitu",
@@ -562,8 +569,9 @@ const fi: Dictionary = {
         q: "Mitä avustajaa minun kannattaa käyttää?",
         a: (
           <p>
-            Sitä, jota jo käytät. Claude Desktopissa käyttöönotto on helpoin: lataa yksi
-            tiedosto ja avaa se. ChatGPT toimii työpöytäsovelluksensa Work-tilassa. Agentit,
+            Sitä, jota jo käytät. Tavalliseen keskusteluun helpoin vaihtoehto on <a href="#claude">Claude Desktopin laajennus</a>.
+            Koulukoosteisiin voit kokeilla lisäosaa <a href="#cowork">Coworkissa</a> tai <a href="#claude-code">Claude Codessa</a>.
+            ChatGPT toimii työpöytäsovelluksensa Work-tilassa. Agentit,
             joilla on oma tietokone, kuten Grok Bot, Meta Muse ja OpenClaw, osaavat asentaa WilmAI:n
             itse.
           </p>
@@ -616,11 +624,11 @@ const fi: Dictionary = {
         )
       },
       {
-        q: "Tarvitsenko tilin tai palvelimen?",
+        q: "Pitääkö minun perustaa oma palvelin?",
         a: (
           <p>
-            Et. WilmAI toimii omalla koneellasi tai agenttisi koneella. WilmAI:lla ei ole
-            palvelinta, tiliä eikä rekisteröitymistä.
+            Ei. MCP-palvelin toimii omalla koneellasi tai agenttisi koneella.
+            Avustaja käynnistää sen puolestasi.
           </p>
         )
       },

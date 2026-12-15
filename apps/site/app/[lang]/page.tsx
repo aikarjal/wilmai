@@ -28,7 +28,7 @@ export default async function HomePage({ params }: { params: Promise<{ lang: str
       <main>
         <TopBar lang={lang} stars={stars} />
 
-        <section className="hero">
+        <section className="hero assistant-hero">
           <p className="taped-note">{t.hero.tapedNote}</p>
           <h1>
             {t.hero.h1Pre}
@@ -128,7 +128,6 @@ export default async function HomePage({ params }: { params: Promise<{ lang: str
             items={agents.map((agent) => ({
               id: agent.id,
               logo: agent.logo,
-              terminal: agent.terminal,
               guide: agent.guide[lang]
             }))}
             labels={{
@@ -139,7 +138,6 @@ export default async function HomePage({ params }: { params: Promise<{ lang: str
               hideMessage: t.quickstart.hideMessage,
               downloadOnComputer: t.quickstart.downloadOnComputer,
               picker: t.quickstart.picker,
-              terminalRow: t.quickstart.terminalRow,
               phoneNote: t.quickstart.phoneNote,
               phoneShare: t.quickstart.phoneShare,
               phoneCopied: t.quickstart.phoneCopied,
@@ -174,7 +172,7 @@ export default async function HomePage({ params }: { params: Promise<{ lang: str
         {/* The other way to use WilmAI, low on the page so it doesn't pull parents away from setting up an assistant. */}
         <HomeCard lang={lang} />
 
-        <section className="section">
+        <section className="section" id="faq">
           <div className="section-head">
             <p className="eyebrow">{t.faq.eyebrow}</p>
             <h2>{t.faq.title}</h2>

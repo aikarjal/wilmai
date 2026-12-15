@@ -6,7 +6,7 @@ import type { Lang } from "./i18n";
  * line (quickstart.comingLater in i18n.tsx) and add its guide here.
  */
 
-export const agentIds = ["claude", "chatgpt", "grok", "muse", "openclaw", "claude-code", "codex", "cli"] as const;
+export const agentIds = ["claude", "chatgpt", "grok", "muse", "openclaw", "codex", "cli", "mcp"] as const;
 export type AgentId = (typeof agentIds)[number];
 
 /**
@@ -32,12 +32,17 @@ export interface SetupVariant {
   action: Action;
 }
 
-export interface AgentGuide {
+export interface AgentGuide extends SetupGuide {
+  /** Optional ways to connect the same assistant, each with a shareable link. */
+  modes?: { defaultLabel: string; alternatives: (SetupGuide & { id: string; label: string })[] };
   name: string;
   /** Short line under the name in the picker. */
   tagline: string;
   /** Only for assistants with a caveat, e.g. "Business plans only". Fully available ones have none. */
   status?: string;
+}
+
+export interface SetupGuide {
   /** One or two sentences at the top of the guide. */
   summary: string;
   /** The main way to set it up. */
@@ -51,18 +56,23 @@ export interface Agent {
   id: AgentId;
   /**
    * Small logo next to the name, from public/logos: the assistants' own logos
-   * (SVGs via Lobe Icons; OpenClaw's flattened to one red); terminal.svg is ours.
+   * (SVGs via Lobe Icons; OpenClaw's flattened to one red). The MCP logo is
+   * from modelcontextprotocol/modelcontextprotocol/docs/logo/light.svg.
    */
   logo: string;
   /** Short name in the hero's "Works with" row; the row shows the agents that have one. */
   brand?: string;
-  /** Second row of the picker, under "If you use a terminal". */
-  terminal?: boolean;
   guide: Record<Lang, AgentGuide>;
 }
 
 const MCPB_DOWNLOAD = "/get/claude";
-const CLAUDE_CODE_COMMAND = "claude mcp add --scope user wilma -- npx -y @wilm-ai/wilma-cli@2 mcp";
+const wilmaServer = { command: "npx", args: ["-y", "@wilm-ai/wilma-cli@2", "mcp"] };
+const MCP_COMMAND = [wilmaServer.command, ...wilmaServer.args].join(" ");
+const MCP_CONFIG = JSON.stringify({ mcpServers: { wilma: wilmaServer } }, null, 2);
+const CLAUDE_CODE_COMMAND = `claude mcp add --scope user wilma -- ${MCP_COMMAND}`;
+const MARKETPLACE = "aikarjal/wilmai";
+const CLAUDE_ADD = `/plugin marketplace add ${MARKETPLACE}`;
+const CLAUDE_INSTALL = "/plugin install wilma@wilmai";
 const CODEX_COMMANDS = "codex plugin marketplace add aikarjal/wilmai\ncodex plugin add wilma@wilmai";
 const REPO = "https://github.com/aikarjal/wilmai";
 
@@ -179,13 +189,57 @@ export const agents: Agent[] = [
     brand: "Claude",
     guide: {
       en: {
-        name: "Claude Desktop",
-        tagline: "For Mac and Windows",
-        summary: "Download one file and open it. Then ask Claude about school.",
+        name: "Claude",
+        tagline: "Chat, Cowork & Code",
+        modes: {
+          defaultLabel: "Desktop chat",
+          alternatives: [
+            {
+              id: "cowork",
+              label: "Cowork",
+              summary: "Try the experimental Cowork setup for family briefings. Run the session on your computer with Node.js 20.18.1 or newer.",
+              steps: [
+                {
+                  title: "Add the WilmAI marketplace from GitHub",
+                  body: "In Claude Desktop, open Plugins and choose Add → Add marketplace. Select the repository option and paste this name.",
+                  action: { kind: "command", text: MARKETPLACE }
+                },
+                { title: "Install the wilma plugin", body: "Open the wilmai marketplace, select wilma and click Install." },
+                { title: "Start a local Cowork session", body: firstAsk.en }
+              ],
+              notes: ["For regular chat, use the Claude Desktop extension."]
+            },
+            {
+              id: "claude-code",
+              label: "Claude Code",
+              summary: "The plugin includes the Wilma tools and two skills for school questions and daily briefings. You'll need Node.js 20.18.1 or newer.",
+              steps: [
+                {
+                  title: "Add the WilmAI marketplace in Claude Code",
+                  action: { kind: "command", text: CLAUDE_ADD }
+                },
+                {
+                  title: "Install the plugin and restart Claude Code",
+                  action: { kind: "command", text: CLAUDE_INSTALL }
+                },
+                { title: "Ask Claude about school", body: firstAsk.en }
+              ],
+              others: [
+                {
+                  title: "Only need the MCP server?",
+                  body: "Run this in your terminal instead of installing the plugin. It adds Wilma to every project.",
+                  action: { kind: "command", text: CLAUDE_CODE_COMMAND }
+                },
+                keychainOption(NPX_KEYCHAIN).en
+              ]
+            }
+          ]
+        },
+        summary: "For everyday questions, install the extension in Claude Desktop on Mac or Windows.",
         steps: [
           {
             title: "Download WilmAI for Claude",
-            action: { kind: "download", href: MCPB_DOWNLOAD, label: "Download for Claude Desktop" }
+            action: { kind: "download", href: MCPB_DOWNLOAD, label: "Download Claude extension" }
           },
           { title: "Open the file", body: "Claude asks whether to install WilmAI. Click Install." },
           { title: "Ask Claude about school", body: firstAsk.en }
@@ -193,13 +247,57 @@ export const agents: Agent[] = [
         notes: [whereNote.claude.en, loginNote.en]
       },
       fi: {
-        name: "Claude Desktop",
-        tagline: "Macille ja Windowsille",
-        summary: "Lataa yksi tiedosto ja avaa se. Sitten voit kysyä Claudelta koulupäivän kuulumiset.",
+        name: "Claude",
+        tagline: "Chat, Cowork ja Code",
+        modes: {
+          defaultLabel: "Chat",
+          alternatives: [
+            {
+              id: "cowork",
+              label: "Cowork",
+              summary: "Kokeile perheen koulukoostetta Coworkissa. Ohje on kokeellinen ja edellyttää omalla koneellasi toimivaa Cowork-istuntoa sekä Node.js:n versiota 20.18.1 tai uudempaa.",
+              steps: [
+                {
+                  title: "Lisää WilmAI:n lisäosavalikoima GitHubista",
+                  body: "Avaa Claude Desktopissa Plugins ja valitse Add → Add marketplace. Valitse GitHub-vaihtoehto ja liitä alla oleva nimi.",
+                  action: { kind: "command", text: MARKETPLACE }
+                },
+                { title: "Asenna wilma-lisäosa", body: "Avaa wilmai-valikoima, valitse wilma ja paina Install." },
+                { title: "Aloita paikallinen Cowork-istunto", body: firstAsk.fi }
+              ],
+              notes: ["Tavalliseen keskusteluun sopii Claude Desktopin laajennus."]
+            },
+            {
+              id: "claude-code",
+              label: "Claude Code",
+              summary: "Lisäosa sisältää Wilma-työkalut sekä kaksi taitoa koulukysymyksiä ja päivittäisiä koosteita varten. Tarvitset Node.js:n version 20.18.1 tai uudemman.",
+              steps: [
+                {
+                  title: "Lisää WilmAI:n lisäosavalikoima Claude Codessa",
+                  action: { kind: "command", text: CLAUDE_ADD }
+                },
+                {
+                  title: "Asenna lisäosa ja käynnistä Claude Code uudelleen",
+                  action: { kind: "command", text: CLAUDE_INSTALL }
+                },
+                { title: "Kysy Claudelta koulusta", body: firstAsk.fi }
+              ],
+              others: [
+                {
+                  title: "Tarvitsetko vain MCP-palvelimen?",
+                  body: "Voit asentaa pelkät Wilma-työkalut kaikkiin projekteihin ajamalla tämän komennon terminaalissa.",
+                  action: { kind: "command", text: CLAUDE_CODE_COMMAND }
+                },
+                keychainOption(NPX_KEYCHAIN).fi
+              ]
+            }
+          ]
+        },
+        summary: "Kun haluat kysyä koulukuulumisia tavallisessa keskustelussa, asenna Claude Desktopin laajennus Macille tai Windowsille.",
         steps: [
           {
-            title: "Lataa WilmAI Claudelle",
-            action: { kind: "download", href: MCPB_DOWNLOAD, label: "Lataa Claude Desktopille" }
+            title: "Lataa WilmAI tietokoneellesi",
+            action: { kind: "download", href: MCPB_DOWNLOAD, label: "Lataa Claude-laajennus" }
           },
           { title: "Avaa tiedosto", body: "Claude kysyy, asennetaanko WilmAI. Valitse Install." },
           { title: "Kysy Claudelta koulusta", body: firstAsk.fi }
@@ -214,9 +312,9 @@ export const agents: Agent[] = [
     brand: "ChatGPT",
     guide: {
       en: {
-        name: "ChatGPT Desktop",
-        tagline: "For Mac and Windows",
-        summary: "ChatGPT installs WilmAI itself. Send it one message in Work mode.",
+        name: "ChatGPT",
+        tagline: "Work mode plugin",
+        summary: "On Mac or Windows, send one message in Work mode to install the WilmAI plugin.",
         steps: [
           {
             title: "Send this message in Work mode",
@@ -229,9 +327,9 @@ export const agents: Agent[] = [
         notes: [whereNote.chatgpt.en, loginNote.en]
       },
       fi: {
-        name: "ChatGPT Desktop",
-        tagline: "Macille ja Windowsille",
-        summary: "ChatGPT asentaa WilmAI:n itse. Lähetä sille yksi viesti Work-tilassa.",
+        name: "ChatGPT",
+        tagline: "Work-tilan lisäosa",
+        summary: "Asenna WilmAI-lisäosa Macilla tai Windowsilla lähettämällä yksi viesti Work-tilassa.",
         steps: [
           {
             title: "Lähetä tämä viesti Work-tilassa",
@@ -396,44 +494,8 @@ export const agents: Agent[] = [
     }
   },
   {
-    id: "claude-code",
-    logo: "/logos/claude-code.svg",
-    terminal: true,
-    guide: {
-      en: {
-        name: "Claude Code",
-        tagline: "One command",
-        summary: "Add WilmAI to Claude Code with one command. It then works in every project.",
-        steps: [
-          {
-            title: "Run this in a terminal",
-            body: "Needs Node.js 20 or newer.",
-            action: { kind: "command", text: CLAUDE_CODE_COMMAND }
-          },
-          { title: "Ask Claude about school", body: firstAsk.en }
-        ],
-        others: [keychainOption(NPX_KEYCHAIN).en]
-      },
-      fi: {
-        name: "Claude Code",
-        tagline: "Yksi komento",
-        summary: "Lisää WilmAI Claude Codeen yhdellä komennolla. Se toimii sen jälkeen kaikissa projekteissa.",
-        steps: [
-          {
-            title: "Aja tämä terminaalissa",
-            body: "Vaatii Node.js:n version 20 tai uudemman.",
-            action: { kind: "command", text: CLAUDE_CODE_COMMAND }
-          },
-          { title: "Kysy Claudelta koulusta", body: firstAsk.fi }
-        ],
-        others: [keychainOption(NPX_KEYCHAIN).fi]
-      }
-    }
-  },
-  {
     id: "codex",
     logo: "/logos/codex.svg",
-    terminal: true,
     guide: {
       en: {
         name: "Codex",
@@ -468,7 +530,6 @@ export const agents: Agent[] = [
   {
     id: "cli",
     logo: "/logos/terminal.svg",
-    terminal: true,
     guide: {
       en: {
         name: "Terminal",
@@ -515,6 +576,53 @@ export const agents: Agent[] = [
           }
         ],
         others: [keychainOption("wilma config secrets auto").fi]
+      }
+    }
+  },
+  {
+    id: "mcp",
+    logo: "/logos/mcp.svg",
+    brand: "MCP",
+    guide: {
+      en: {
+        name: "Other assistants",
+        tagline: "Local MCP server",
+        summary: "WilmAI gives your assistant tools to read Wilma. Your app needs to support local MCP servers (stdio) and your computer needs Node.js 20.18.1 or newer.",
+        steps: [
+          {
+            title: "Add a local MCP server named wilma",
+            body: "In your app’s MCP settings, use this startup command. If the app has separate fields, enter npx as the command and the remaining words as individual arguments.",
+            action: { kind: "command", text: MCP_COMMAND }
+          },
+          { title: "Save the settings and ask about school", body: firstAsk.en }
+        ],
+        others: [
+          {
+            title: "Does your app use a JSON configuration file?",
+            body: "Use this instead of the command above. If you already have an mcpServers section, add just the wilma entry to it.",
+            action: { kind: "command", text: MCP_CONFIG }
+          }
+        ]
+      },
+      fi: {
+        name: "Muut avustajat",
+        tagline: "Paikallinen MCP-palvelin",
+        summary: "WilmAI antaa avustajallesi työkalut Wilman lukemiseen. Sovelluksen pitää tukea paikallisia MCP-palvelimia (stdio). Tarvitset myös Node.js:n version 20.18.1 tai uudemman.",
+        steps: [
+          {
+            title: "Lisää paikallinen MCP-palvelin nimellä wilma",
+            body: "Anna tämä käynnistyskomento sovelluksen MCP-asetuksissa. Jos komennolle ja argumenteille on omat kenttänsä, kirjoita komennoksi npx ja lisää loput sanat yksitellen argumenteiksi.",
+            action: { kind: "command", text: MCP_COMMAND }
+          },
+          { title: "Tallenna asetukset ja kysy koulusta", body: firstAsk.fi }
+        ],
+        others: [
+          {
+            title: "Käyttääkö sovelluksesi JSON-asetustiedostoa?",
+            body: "Voit käyttää tätä asetusta yllä olevan komennon sijaan. Jos tiedostossa on jo mcpServers-osio, lisää siihen vain wilma-kohta.",
+            action: { kind: "command", text: MCP_CONFIG }
+          }
+        ]
       }
     }
   }
