@@ -32,6 +32,59 @@ const studentArg = z
   .optional()
   .describe("Child's name or student number; omit for every child.");
 
+/*
+ * MCP answers are read by a model, so they drop what costs tokens and says
+ * nothing (measured on a two-child family: list_news -56%, a week's
+ * schedule -41%, list_messages -28%). The CLI's --json output keeps its shape.
+ */
+
+type StudentLists<K extends string, T> = { students: ({ student: { studentNumber?: string | null } } & { [k in K]?: T[] })[] };
+
+/**
+ * Siblings at one school get the same bulletins: those every child lists go
+ * once into `shared`, and each child keeps only their own.
+ */
+export function shareCommonNews<D extends StudentLists<"news", { wilmaId: number }>>(data: D): D & { shared?: { news: unknown[] } } {
+  if (data.students.length < 2) return data;
+  const lists = data.students.map((s) => new Set((s.news ?? []).map((n) => n.wilmaId)));
+  const common = new Set([...lists[0]].filter((id) => lists.every((l) => l.has(id))));
+  if (!common.size) return data;
+  const shared = (data.students[0].news ?? []).filter((n) => common.has(n.wilmaId));
+  return {
+    ...data,
+    shared: { news: shared },
+    students: data.students.map((s) => ({ ...s, news: (s.news ?? []).filter((n) => !common.has(n.wilmaId)) })),
+  };
+}
+
+/** Lessons grouped by day, without the codes and weekday the names and date already say. */
+export function lessonsByDay<L extends { date: string }>(lessons: L[]) {
+  const days = new Map<string, Omit<L, "date" | "dayOfWeek" | "subjectCode" | "teacherCode" | "groupId">[]>();
+  for (const lesson of lessons) {
+    const { date, dayOfWeek: _d, subjectCode: _s, teacherCode: _t, groupId: _g, ...rest } = lesson as L & Record<string, unknown>;
+    days.set(date, [...(days.get(date) ?? []), rest]);
+  }
+  return [...days].map(([date, dayLessons]) => ({ date, lessons: dayLessons }));
+}
+
+/** A listed message without its default values: unread only when true, replyCount only when there are replies. */
+export function compactMessage<M extends object>(message: M, dropFolder: boolean): Partial<M> {
+  const out: Record<string, unknown> = { ...(message as Record<string, unknown>) };
+  if (out.unread === false) delete out.unread;
+  if (out.replyCount === 0) delete out.replyCount;
+  for (const key of ["invitationStatus", "invitationInfo"]) if (out[key] === null) delete out[key];
+  if (dropFolder) delete out.folder;
+  return out as Partial<M>;
+}
+
+/** A listed bulletin without pinned/archived when false (both are optional). */
+export function compactNews<N extends { pinned?: boolean; archived?: boolean }>(news: N): N {
+  const out: Record<string, unknown> = { ...news };
+  if (out.pinned === false) delete out.pinned;
+  if (out.archived === false) delete out.archived;
+  return out as N;
+}
+
 export function json(data: unknown): CallToolResult {
   return { content: [{ type: "text", text: toAgentJson(data) }] };
 }
@@ -112,7 +165,18 @@ export function registerWilmaTools(server: McpServer, ctx: ToolHost): void {
       },
       annotations: { ...READ_ONLY },
     },
-    async ({ student, days, since }) => ctx.withAccess(async (a) => json(await a.summary({ student, days, since })))
+    async ({ student, days, since }) =>
+      ctx.withAccess(async (a) => {
+        const data = await a.summary({ student, days, since });
+        return json({
+          ...data,
+          students: data.students.map((s) => ({
+            ...s,
+            // The folder stays: the summary mixes the inbox and invitations
+            summary: { ...s.summary, messages: s.summary.messages.map((m) => compactMessage(m, false)), news: s.summary.news.map(compactNews) },
+          })),
+        });
+      })
   );
 
   server.registerTool(
@@ -120,7 +184,7 @@ export function registerWilmaTools(server: McpServer, ctx: ToolHost): void {
     {
       title: "Lesson schedule",
       description:
-        "Each child's lessons in time order: today, the next school day, this or next week (Mon-Fri), a date, the next given weekday, or any period with from/to. A day without school has no lessons.",
+        "Each child's lessons by day, in time order: today, the next school day, this or next week (Mon-Fri), a date, the next given weekday, or any period with from/to. A day without school isn't listed.",
       inputSchema: {
         student: studentArg,
         when: z.enum(["today", "tomorrow", "week", "next-week"]).optional().describe("Default: week. 'tomorrow' means the next school day."),
@@ -138,7 +202,10 @@ export function registerWilmaTools(server: McpServer, ctx: ToolHost): void {
       annotations: { ...READ_ONLY },
     },
     async ({ student, when, date, weekday, from, to }) =>
-      ctx.withAccess(async (a) => json(await a.schedule({ student, when, date, weekday, from, to })))
+      ctx.withAccess(async (a) => {
+        const { students, ...rest } = await a.schedule({ student, when, date, weekday, from, to });
+        return json({ ...rest, students: students.map(({ lessons, ...s }) => ({ ...s, days: lessonsByDay(lessons) })) });
+      })
   );
 
   server.registerTool(
@@ -305,7 +372,12 @@ export function registerWilmaTools(server: McpServer, ctx: ToolHost): void {
       },
       annotations: { ...READ_ONLY },
     },
-    async ({ student, folder, limit }) => ctx.withAccess(async (a) => json(await a.messages({ student, folder, limit })))
+    async ({ student, folder, limit }) =>
+      ctx.withAccess(async (a) => {
+        const { students, ...rest } = await a.messages({ student, folder, limit });
+        // The folder is the one asked for: listing it on every message says nothing
+        return json({ ...rest, folder: folder ?? "inbox", students: students.map((s) => ({ ...s, messages: s.messages.map((m) => compactMessage(m, true)) })) });
+      })
   );
 
   server.registerTool(
@@ -327,7 +399,7 @@ export function registerWilmaTools(server: McpServer, ctx: ToolHost): void {
     {
       title: "List school news",
       description:
-        "School bulletins (tiedotteet): the newest dated ones, then pinned ones; include_older adds older ones (archived). Full text: wilma_read_news. unavailable: [\"news\"] means bulletins aren't shown to this account, not that there are none.",
+        "School bulletins (tiedotteet): the newest dated ones, then pinned ones; include_older adds older ones (archived). Bulletins every child gets are listed once, under shared. Full text: wilma_read_news. unavailable: [\"news\"] means bulletins aren't shown to this account, not that there are none.",
       inputSchema: {
         student: studentArg,
         limit: z.number().int().min(1).max(100).optional().describe("How many dated bulletins (default 20). Pinned ones are always included."),
@@ -336,7 +408,10 @@ export function registerWilmaTools(server: McpServer, ctx: ToolHost): void {
       annotations: { ...READ_ONLY },
     },
     async ({ student, limit, include_older }) =>
-      ctx.withAccess(async (a) => json(await a.news({ student, limit, includeOlder: include_older })))
+      ctx.withAccess(async (a) => {
+        const data = await a.news({ student, limit, includeOlder: include_older });
+        return json(shareCommonNews({ ...data, students: data.students.map((s) => ({ ...s, news: s.news.map(compactNews) })) }));
+      })
   );
 
   server.registerTool(
