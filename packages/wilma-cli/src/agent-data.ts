@@ -2,6 +2,7 @@ import {
   NetworkError,
   WilmaClient,
   addExamTimes,
+  type Invitation,
   type InvitationListing,
   type LessonNote,
   type Message,
@@ -14,6 +15,7 @@ import {
   type ScheduleLesson,
   type StudentInfo,
   type WilmaProfile,
+  slotState,
 } from "@wilm-ai/wilma-client";
 import { fileNameFromResponse, readResponseCapped } from "./downloads.js";
 import type { SessionStore } from "./session-store.js";
@@ -191,6 +193,37 @@ function resolveScheduleDateSelection(opts: { when?: string; date?: string; week
 
   const [startDate, endDate] = currentWeekBounds(when === "next-week" ? 1 : 0);
   return { when, startDate, endDate, outputWhen: when };
+}
+
+/**
+ * An invitation's time slots with what the family can do with each now
+ * (slotState: open, chosen, chosen-locked, chosen-by-other, taken, full,
+ * not-yet, closed), for choosing a time. Only what helps decide is kept:
+ * places when there's a limit, and the deadline that applies to the state.
+ */
+export function invitationSlots(invitation: Invitation, now = new Date()) {
+  const slots = invitation.slots.map((slot) => {
+    const state = slotState(slot, now, invitation);
+    return {
+      id: slot.id,
+      start: slot.start,
+      end: slot.end,
+      ...(slot.subject ? { subject: slot.subject } : {}),
+      ...(slot.info ? { info: slot.info } : {}),
+      state,
+      ...(slot.maxPeople ? { places: `${slot.peopleCount}/${slot.maxPeople}` } : {}),
+      ...(state === "not-yet" && slot.enrollStart ? { opens: slot.enrollStart } : {}),
+      ...(state === "open" && slot.enrollEnd ? { signUpUntil: slot.enrollEnd } : {}),
+      ...(state === "chosen" && slot.cancelUntil ? { cancelUntil: slot.cancelUntil } : {}),
+      ...(slot.selectedByOther ? { chosenBy: slot.selectedByOther } : {}),
+    };
+  });
+  return {
+    ...(invitation.canDecline ? { canDecline: true } : {}),
+    ...(invitation.declined ? { declined: true } : {}),
+    open: slots.filter((s) => s.state === "open").length,
+    slots,
+  };
 }
 
 /**
@@ -933,6 +966,12 @@ export class WilmaAccess {
   async message(opts: { id: number; student?: string }) {
     const { student, item } = await this.firstStudentWith(opts.student, (client) => client.messages.get(opts.id));
     return { student, message: item };
+  }
+
+  /** An event invitation's slots for choosing a time; null when the message isn't an invitation. Opening it marks it read. */
+  async invitation(opts: { id: number; student?: string }) {
+    const { student, item } = await this.firstStudentWith(opts.student, (client) => client.messages.get(opts.id));
+    return { student, subject: item.subject, invitation: item.invitation ? invitationSlots(item.invitation) : null };
   }
 
   async news(opts: { student?: string; limit?: number; includeOlder?: boolean } = {}) {

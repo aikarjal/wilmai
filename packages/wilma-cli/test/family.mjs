@@ -242,7 +242,7 @@ try {
     // Opening a thread marks it read, even though the request is a GET.
     assert.match(tools.find((t) => t.name === "wilma_read_message").description, /marks the message as read/);
     const writes = tools.filter((t) => !t.annotations.readOnlyHint).map((t) => t.name).sort();
-    assert.deepEqual(writes, ["wilma_get_news_attachment", "wilma_get_printout", "wilma_login", "wilma_logout", "wilma_read_message"]);
+    assert.deepEqual(writes, ["wilma_get_news_attachment", "wilma_get_printout", "wilma_invitation_slots", "wilma_login", "wilma_logout", "wilma_read_message"]);
 
     const account = await call("wilma_account");
     assert.deepEqual(

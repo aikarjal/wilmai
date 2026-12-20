@@ -54,6 +54,7 @@ Both cover **every child by default**; pass `student` / `--student <number|name>
 | `wilma_lesson_notes` | `wilma notes [--date <date> \| --days N \| --from <date> [--to <date>]]` |
 | `wilma_lesson_notes_summary` | `wilma notes summary` |
 | `wilma_list_messages` / `wilma_read_message` | `wilma messages` / `wilma messages <id>` |
+| `wilma_invitation_slots` | `wilma messages <id>` (an invitation's slots, with what can be done with each now) |
 | `wilma_list_news` / `wilma_read_news` | `wilma news` / `wilma news <id>` |
 | `wilma_get_news_attachment` | `wilma news <id> download <resource>` |
 | `wilma_list_printouts` / `wilma_get_printout` | `wilma printouts` / `wilma printouts <id>` |

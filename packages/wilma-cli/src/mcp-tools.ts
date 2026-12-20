@@ -323,6 +323,26 @@ export function registerWilmaTools(server: McpServer, ctx: ToolHost): void {
   );
 
   server.registerTool(
+    "wilma_invitation_slots",
+    {
+      title: "Invitation time slots",
+      description:
+        "Every time slot of an event invitation (parents' evening, learning discussion) with its state: open (can sign up now), chosen (the family's time; chosen-locked: too late to cancel), chosen-by-other (another guardian chose it), taken (the family has another time), full, not-yet, closed. Show the user the open times; they sign up in Wilma. This marks the invitation as read in Wilma.",
+      inputSchema: {
+        id: z.number().int().positive().describe("Invitation message id, from wilma_list_messages folder appointments."),
+        student: studentArg.describe("The student it was listed under (required when several Wilmas are connected)."),
+      },
+      annotations: { title: "Invitation time slots", ...READ_ONLY, readOnlyHint: false },
+    },
+    async ({ id, student }) =>
+      ctx.withAccess(async (a) => {
+        const found = await a.invitation({ id, student });
+        if (!found.invitation) return textResult(`Message ${id} isn't an event invitation.`, true);
+        return json(found);
+      })
+  );
+
+  server.registerTool(
     "wilma_list_news",
     {
       title: "List school news",
