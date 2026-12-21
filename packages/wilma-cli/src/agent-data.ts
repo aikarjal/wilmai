@@ -2,6 +2,8 @@ import {
   NetworkError,
   WilmaClient,
   addExamTimes,
+  slotState,
+  type Invitation,
   type InvitationListing,
   type LessonNote,
   type Message,
@@ -191,6 +193,12 @@ function resolveScheduleDateSelection(opts: { when?: string; date?: string; week
 
   const [startDate, endDate] = currentWeekBounds(when === "next-week" ? 1 : 0);
   return { when, startDate, endDate, outputWhen: when };
+}
+
+/** Use the booking rules at one instant and keep Wilma's fields for existing readers. */
+export function invitationSlots(invitation: Invitation, now = new Date()) {
+  const slots = invitation.slots.map(slot => ({ ...slot, state: slotState(slot, now, invitation) }));
+  return { ...invitation, open: slots.filter(slot => slot.state === "open").length, slots };
 }
 
 /**
@@ -941,7 +949,8 @@ export class WilmaAccess {
 
   async message(opts: { id: number; student?: string }) {
     const { student, item } = await this.firstStudentWith(opts.student, (client) => client.messages.get(opts.id));
-    return { student, message: item };
+    const message = item.invitation ? { ...item, invitation: invitationSlots(item.invitation) } : item;
+    return { student, message };
   }
 
   async news(opts: { student?: string; limit?: number; includeOlder?: boolean } = {}) {

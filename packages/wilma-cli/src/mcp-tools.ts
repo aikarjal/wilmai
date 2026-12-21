@@ -312,7 +312,7 @@ export function registerWilmaTools(server: McpServer, ctx: ToolHost): void {
     "wilma_read_message",
     {
       title: "Read message",
-      description: "Open a message and its replies. This marks the message as read in Wilma. Use wilma_list_messages or wilma_summary to keep it unread.",
+      description: "Open a message and its replies. This marks the message as read in Wilma. Use wilma_list_messages or wilma_summary to keep it unread. Invitations include the open slot count and each slot’s state. Show open times. A chosen slot can be cancelled, chosen-locked cannot, chosen-by-other belongs to another guardian, and taken means the family has another time.",
       inputSchema: {
         id: z.number().int().positive().describe("Message id from a list."),
         student: studentArg.describe("The student the message was listed under (required when several Wilmas are connected)."),

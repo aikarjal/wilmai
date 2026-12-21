@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Opening an invitation with `wilma_read_message` or `wilma messages <id> --json` now shows the open slot count and each time’s booking or cancellation status. Thanks to @chenhunghan for [#35](https://github.com/aikarjal/wilmai/pull/35).
+
 ## 2.9.0 (2026-12-21)
 
 _Releases: wilma-cli, MCP server, Claude Desktop extension, plugin and wilma skill 2.9.0, wilma-client 1.13.0._

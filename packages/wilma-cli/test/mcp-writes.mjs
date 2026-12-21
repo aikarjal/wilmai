@@ -10,7 +10,38 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
+import { invitationSlots } from "../dist/agent-data.js";
 import { startLoginServer } from "../dist/login-server.js";
+
+// All slots use the same clock, including when a deadline passes during a read.
+{
+  const now = new Date("2035-01-10T12:00:00Z");
+  const later = new Date("2035-01-11T12:00:00Z");
+  const earlier = new Date("2035-01-09T12:00:00Z");
+  const slot = { id: "1", start: later, wilmaState: "available", maxPeople: 1, peopleCount: 0 };
+  const invite = { canDecline: true, declined: false, slots: [
+    { ...slot, enrollEnd: later },
+    { ...slot, id: "2", peopleCount: 1 },
+    { ...slot, id: "3", enrollStart: later },
+    { ...slot, id: "4", enrollEnd: earlier },
+  ] };
+  const available = invitationSlots(invite, now);
+  assert.deepEqual(available.slots.map(s => s.state), ["open", "full", "not-yet", "closed"]);
+  assert.equal(available.open, 1);
+  assert.equal(available.slots[0].enrollEnd, later);
+  assert.equal(available.slots[1].peopleCount, 1);
+  assert.equal(available.slots[2].enrollStart, later);
+  assert.equal(invite.slots[0].state, undefined);
+  const chosen = { ...slot, id: "5", selected: true, wilmaState: "selected-cancellable", cancelUntil: later };
+  const booked = invitationSlots({ ...invite, slots: [chosen, slot] }, now);
+  assert.deepEqual(booked.slots.map(s => s.state), ["chosen", "taken"]);
+  assert.equal(booked.open, 0);
+  assert.equal(booked.slots[0].cancelUntil, later);
+  assert.equal(invitationSlots({ slots: [chosen] }, new Date("2035-01-12")).slots[0].state, "chosen-locked");
+  const other = invitationSlots({ slots: [{ ...slot, selectedByOther: "Another guardian" }, { ...slot, id: "2" }] }, now);
+  assert.deepEqual(other.slots.map(s => s.state), ["chosen-by-other", "taken"]);
+  assert.equal(other.slots[0].selectedByOther, "Another guardian");
+}
 
 const temp = await mkdtemp(join(tmpdir(), "wilmai-writes-"));
 const config = join(temp, "config.json");
@@ -140,6 +171,15 @@ try {
     assert.equal(saved.status, "ok", JSON.stringify(saved));
     const { id } = saved.accounts[0];
     const grant = allow => api("permissions", { id, allow });
+    const readInvite = async () => JSON.parse(text(await call("wilma_read_message", { id: 42, student: "123" }))).message;
+    const meeting = await readInvite();
+    const [slot] = meeting.invitation.slots;
+    assert.equal(meeting.invitation.open, 1);
+    assert.equal(meeting.invitation.canDecline, true);
+    assert.equal(slot.state, "open");
+    assert.equal(slot.wilmaState, "available");
+    assert.equal(slot.start, "2035-01-15T17:00:00+02:00");
+    assert.deepEqual(state.posts, [], "read-only login can see availability without submitting");
     assert.equal(await find(client), undefined);
     assert.equal((await post(url + "api/permissions", { id, allow: true }, "https://example.org")).status, 403);
     assert.equal((await grant("true")).status, "error");
@@ -153,8 +193,7 @@ try {
     assert.ok(await find(headless), "saved grant works unattended");
     const second = await connect();
     assert.ok(await find(second), "grant survives restart");
-    const start = "2035-01-15T17:00:00+02:00";
-    const apply = { id: 42, account, student: "123", action: "apply", slotId: "7", expectedStart: start };
+    const apply = { id: meeting.wilmaId, account, student: "123", action: "apply", slotId: slot.id, expectedStart: slot.start };
     const decline = { id: 42, account, student: "123", action: "decline" };
     for (const change of [{ account: "different" }, { student: "999" }, { expectedStart: "wrong" }, { slotId: "8" }]) {
       assert.equal((await call(name, { ...apply, ...change })).isError, true);
@@ -174,10 +213,17 @@ try {
       assert.equal(state.posts.length, n);
     };
     assert.deepEqual(state.posts, []);
+    state.start = "2035-01-15 17:30";
+    await denied(name, apply);
+    state.start = "2035-01-15 17:00";
     assert.equal((await ok(name, apply)).status, "confirmed");
+    const booked = (await readInvite()).invitation;
+    assert.equal(booked.open, 0);
+    assert.equal(booked.slots[0].state, "chosen");
     await denied(name, apply);
     await denied(name, decline);
-    await ok(name, { ...apply, action: "cancel" });
+    await ok(name, { ...apply, action: "cancel", slotId: booked.slots[0].id, expectedStart: booked.slots[0].start });
+    assert.equal((await readInvite()).invitation.open, 1);
     state.silent = true;
     assert.match(text(await call(name, apply)), /Do not retry/);
     state.silent = false;

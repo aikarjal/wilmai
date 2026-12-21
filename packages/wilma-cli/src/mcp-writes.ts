@@ -95,7 +95,7 @@ export function registerWrites(server: McpServer, disconnected: AbortSignal) {
   const tools = [
     server.registerTool("wilma_answer_invitation", {
       title: "Answer an event invitation",
-      description: "Sign up for one person, cancel, decline the invitation or undo a decline. Declining cancels a current booking. Copy the slot ID and start from wilma_read_message for apply, cancel or decline with a booking. Opens the message as read.",
+      description: "Sign up for one person, cancel, decline the invitation or undo a decline. Declining cancels a current booking. From wilma_read_message, use an open slot for apply or the chosen slot for cancel or decline with a booking. Copy its id and full start timestamp to slotId and expectedStart. Opens the message as read.",
       inputSchema: {
         ...target, id: messageId, action: z.enum(["apply", "cancel", "decline", "undecline"]),
         slotId: words.optional(), expectedStart: words.optional().describe("Full timestamp with Finnish offset."),

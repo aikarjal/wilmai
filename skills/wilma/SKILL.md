@@ -1,6 +1,6 @@
 ---
 name: wilma
-version: 2.9.0
+version: 2.10.0
 description: Access Finland's Wilma school system from AI agents, for parents (and students with their own login). Fetch schedules, homework, exams, grades and the gradebook, lesson notes (merkinnät) and absence summaries, messages with replies, news, printouts and linked news resources — through the WilmAI MCP tools (`wilma_*`) when connected, or the wilma CLI. Start with a summary, drill into messages and news, and fetch linked attachments. Requires wilma-cli 2.0+. With MCP 2.9+ and write permission, send messages, reply, manage invitations and report absences.
 metadata:
   {
@@ -226,7 +226,7 @@ Use the login's `writeAccount` as `account` and the child's exact student number
 
 - **Messages.** Pick exact IDs from `wilma_message_recipients` for `wilma_send_message`. Use the intended recipients, subject and plain text. A group can reach many people. For `wilma_reply_message` use the intended `mode`. A `discussion` reply goes to everyone. Never switch from `private` to `discussion` without the user's direction.
 - **Absences.** Read `wilma_absence_options` and match the requested date and reason. Pass the exact date and reason value to `wilma_report_absence`. Share only details the user wants sent.
-- **Invitations.** Read the invitation with `wilma_read_message` (marks it read). For `wilma_answer_invitation`, pass the message `id` and action `apply`, `cancel`, `decline` or `undecline`. For a booking or cancellation, including when declining would cancel a booking, copy the slot's `id` and full `start` timestamp to `slotId` and `expectedStart`.
+- **Invitations.** Read the invitation with `wilma_read_message` (marks it read). When slot states are present, offer only `open` times. Only a `chosen` slot can be cancelled. A `taken` slot means the family has another time. For `wilma_answer_invitation`, pass the message `id` and action `apply`, `cancel`, `decline` or `undecline`. For a booking or cancellation, including when declining would cancel a booking, copy the slot's `id` and full `start` timestamp to `slotId` and `expectedStart`.
 
 Report success only when confirmed by Wilma. Never retry an uncertain submission. Ask the user to check Wilma first.
 

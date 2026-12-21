@@ -99,7 +99,16 @@ For a server using `WILMA_TENANT`, `WILMA_USERNAME` and `WILMA_PASSWORD` directl
 | `wilma_reply_message` | Reply in `private` or `discussion` mode. Discussion replies go to everyone on the thread. A mismatched mode stops the send. |
 | `wilma_absence_options` | Check the day Wilma accepts, the reasons the school offers and whether it accepts details. |
 | `wilma_report_absence` | Report the exact date and reason value from those options, with optional text. |
-| `wilma_answer_invitation` | Sign up for one person, cancel, decline or undo a decline. Copy `slotId` and `expectedStart` including the Finnish offset from `wilma_read_message` when booking, cancelling or declining an existing booking. |
+| `wilma_answer_invitation` | Sign up for one person, cancel, decline or undo a decline. For a booking, cancellation or decline that cancels a booking, copy the slot’s `id` and full `start` timestamp from `wilma_read_message` into `slotId` and `expectedStart`. |
+
+For an invitation, `wilma_read_message` and `wilma messages <id> --json` include the number of open slots in `message.invitation.open`. Each slot keeps its times, deadlines, capacity and original Wilma fields. Its `state` tells you what the family can do now, even with read-only access. Opening the message marks it read.
+
+- `open` means the family can sign up. Check the start time before booking.
+- `chosen` is your booking and can be cancelled. A `chosen-locked` booking can no longer be cancelled.
+- `chosen-by-other` means another guardian booked this slot. `taken` means the family already has a different slot.
+- `full`, `not-yet` and `closed` mean the slot is unavailable. Check `enrollStart` for a slot that has yet to open.
+
+Submitting any change still requires MCP write access. Wilma is checked again before submission.
 
 The server handles one write at a time and limits submissions to 20 per hour per process. If the result is uncertain, check Wilma before trying again. Only use trusted assistants. A program with independent access to your credentials or session files can act outside MCP.
 
