@@ -94,7 +94,9 @@ JSON wherever Wilma has it: the account's roles, the front page (overview), mess
 
 ## Writing (experimental)
 
-`@wilm-ai/wilma-client/write` answers messages, writes to teachers, signs up for event invitations and reports absences. The `wilma` CLI doesn't include this entry point.
+`@wilm-ai/wilma-client/write` answers messages, writes to teachers, signs up for event invitations and reports absences. Applications using the library manage their own permissions and confirmations. The MCP server enables these operations when a guardian grants read and write access at setup. Ordinary CLI commands do not submit changes.
+
+For bookings and cancellations, pass `{ expectedStart: slot.start }` to `answerInvitation` after checking the chosen time is present. If the slot has moved on the client's own read, the call fails before submission. Both `answerInvitation` and `declineInvitation` accept an async `beforeSubmit(message)` option. `sendMessage` and `sendAbsenceReport` accept `beforeSubmit` on their input, and `sendReply` accepts it as an optional fourth argument. Throw there to veto a changed invitation or revoked permission. Wilma accepts a slot ID, so a change at the school after the last check can still race the submission.
 
 ```ts
 import { prepareAbsenceReport, sendAbsenceReport } from "@wilm-ai/wilma-client/write";
@@ -109,7 +111,7 @@ await sendAbsenceReport(kid, form, { reason: form.reasons[0].value, text: "Fever
 - **Never sent twice.** A send isn't repeated, and never retried after a login: if Wilma has ended the session it fails with `SessionEndedError`, and nothing was sent.
 - **Checked afterwards.** Wilma's answer is checked, and the result read back where Wilma shows it (the thread, sent messages, the invitation). `WriteRefusedError`: Wilma said no and nothing changed. `WriteUnconfirmedError`: it may have gone through, so check Wilma before sending again. `NotOfferedError`: Wilma doesn't offer this here (no answer form, sign-up closed).
 
-The forms follow Wilma's pages as seen in October 2026, and the tests prepare them from anonymised copies of the real pages. A new message and an answer in an open discussion have been sent on the real Wilma (October 2026). A private answer, signing up for an invitation and an absence report have been tested against a simulated Wilma only, so how they're confirmed may still need adjusting after the first real use. "Won't attend" on invitations isn't supported.
+The forms follow Wilma's pages as seen in October 2026, and the tests prepare them from anonymised copies of the real pages. A new message and an answer in an open discussion have been sent on the real Wilma (October 2026). A private answer, signing up for an invitation and an absence report have been tested against a simulated Wilma only, so how they're confirmed may still need adjusting after the first real use. Use `declineInvitation` for “Won’t attend”.
 
 ### Not covered
 

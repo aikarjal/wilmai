@@ -1,7 +1,7 @@
 {
   "name": "wilma",
-  "description": "Ask about your kids' school, or your own: schedules, homework, exams, grades, lesson notes, messages and news from Finland's Wilma. Opening messages marks them as read. Your login stays on your computer.",
-  "version": "2.8.0",
+  "description": "Ask about your kids' school, or your own: schedules, homework, exams, grades, lesson notes, messages and news from Finland's Wilma. Opening messages marks them as read. Read-only by default. Read and write access allows messages, invitation changes and absence reports without further WilmAI prompts. Your login stays on your computer.",
+  "version": "2.9.0",
   "author": {
     "name": "Antti Karjalainen",
     "url": "https://wilm.ai"

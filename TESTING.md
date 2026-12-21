@@ -6,7 +6,7 @@ wilmai uses two tiers of tests.
 
 Safe for CI (`.github/workflows/ci.yml` runs them on Node 20 and 22). They use fixtures and mock Wilma servers on 127.0.0.1.
 
-CI runs in UTC, so run them the same way before pushing (`TZ=UTC pnpm -r test`): "today" is Finland's date, and a test that reads the machine's date fails every evening after 21:00 UTC. Tests never go online: CLIs they start get a temporary `WILMAI_CONFIG_PATH`, `WILMAI_NO_BROWSER=1` and `WILMAI_NO_UPDATE_CHECK=1`.
+CI runs in UTC, so run them the same way before pushing (`TZ=UTC pnpm -r test`): "today" is Finland's date, and a test that reads the machine's date fails every evening after 21:00 UTC. Tests stay offline. CLIs they start use a temporary `WILMAI_CONFIG_PATH` and `WILMAI_NO_UPDATE_CHECK=1`. Tests disable the browser with `WILMAI_NO_BROWSER=1` or, for the MCP write tests on macOS and Linux, put a fake browser launcher on the test process's PATH. The launcher captures local URLs for the test to exercise against a mock school.
 
 ```bash
 pnpm install

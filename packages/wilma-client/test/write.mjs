@@ -299,7 +299,12 @@ const posts = (wilma) => wilma.state.posts.map((p) => `${p.path} ${p.body}`);
   await assert.rejects(() => answerInvitation(child, 300, "7001", "cancel"), NotOfferedError, "nothing to cancel yet");
   assert.equal(wilma.state.posts.length, 0);
 
-  const applied = await answerInvitation(child, 300, "7001", "apply");
+  await assert.rejects(() => answerInvitation(child, 300, "7001", "apply", { expectedStart: new Date(0) }), /time changed/);
+  const veto = { beforeSubmit: async () => { throw new Error("Permission revoked"); } };
+  await assert.rejects(() => answerInvitation(child, 300, "7001", "apply", veto), /revoked/);
+  await assert.rejects(() => declineInvitation(child, 300, veto), /revoked/);
+  assert.equal(wilma.state.posts.length, 0);
+  const applied = await answerInvitation(child, 300, "7001", "apply", { expectedStart: invitation.slots[0].start });
   assert.equal(applied.notice, "Tallennettu");
   assert.equal(applied.invitation.slots[0].selected, true);
   assert.equal(slotState(applied.invitation.slots[0]), "chosen");

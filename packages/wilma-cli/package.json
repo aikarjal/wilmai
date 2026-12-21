@@ -1,6 +1,6 @@
 {
   "name": "@wilm-ai/wilma-cli",
-  "version": "2.8.0",
+  "version": "2.9.0",
   "description": "Read your children's Wilma (Finnish school system) from the terminal or an AI assistant: schedule, homework, exams, messages and news. Students can use their own login too.",
   "mcpName": "ai.wilm/wilma",
   "license": "MIT",
@@ -23,7 +23,7 @@
     "build": "tsc -p tsconfig.json",
     "lint": "tsc -p tsconfig.json --noEmit",
     "test:proxy": "node test/proxy.mjs && node test/proxy.mjs --wss",
-    "test": "pnpm --filter @wilm-ai/wilma-client build && pnpm run build && node test/news-resources.mjs && node test/mcp-login.mjs && node test/mfa.mjs && node test/logout.mjs && node test/concurrent-store.mjs && node test/shared-session.mjs && node test/secret-store.mjs && node test/audit.mjs && node test/family.mjs && node test/update-notice.mjs && node test/registry.mjs",
+    "test": "pnpm --filter @wilm-ai/wilma-client build && pnpm run build && node test/news-resources.mjs && node test/mcp-login.mjs && node test/mcp-writes.mjs && node test/mfa.mjs && node test/logout.mjs && node test/concurrent-store.mjs && node test/shared-session.mjs && node test/secret-store.mjs && node test/audit.mjs && node test/family.mjs && node test/update-notice.mjs && node test/registry.mjs",
     "start": "node dist/index.js",
     "prepack": "pnpm --filter @wilm-ai/wilma-client build && pnpm --filter @wilm-ai/wilma-cli build",
     "test:live": "tsc -p tsconfig.json && node test/live.spec.mjs",
@@ -34,7 +34,7 @@
   "dependencies": {
     "@inquirer/prompts": "^7.10.1",
     "@modelcontextprotocol/sdk": "^1.32.0",
-    "@wilm-ai/wilma-client": "^1.12.1",
+    "@wilm-ai/wilma-client": "^1.13.0",
     "zod": "^4.6.6"
   },
   "devDependencies": {

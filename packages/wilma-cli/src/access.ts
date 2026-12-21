@@ -151,7 +151,7 @@ export async function setHiddenChildren(id: string, hidden: string[]): Promise<v
  * session behind.
  */
 export async function saveVerifiedLogin(
-  input: { tenantUrl: string; tenantName?: string | null; username: string; password: string; totpSecret?: string | null; students: StudentInfo[] },
+  input: { tenantUrl: string; tenantName?: string | null; username: string; password: string; totpSecret?: string | null; students: StudentInfo[]; mcpWrite?: boolean },
   client: WilmaClient,
   choice: StoreChoice
 ): Promise<StoredProfile & { note?: string }> {

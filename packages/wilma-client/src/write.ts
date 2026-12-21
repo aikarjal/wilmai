@@ -1,8 +1,7 @@
 /*
  * @wilm-ai/wilma-client/write: changing things in Wilma (answering messages,
  * writing to teachers, signing up for event invitations, reporting an
- * absence). Experimental. A separate entry point, so read-only tools such as
- * the wilma CLI and its MCP server don't carry it.
+ * absence). Experimental. Callers decide who may write and collect consent.
  *
  * Every write takes two steps, like Wilma's own pages. Prepare reads Wilma's
  * form and changes nothing. Send posts that form once, as Wilma's page would:
@@ -29,7 +28,7 @@ import { pageErrors, pageFormkey, pageNotices, readForm, setField, wilmaPath, ty
 import { slotState } from "./parsers/invitations.js";
 import { composePath } from "./parsers/recipients.js";
 export { composeToAll } from "./parsers/recipients.js";
-import type { Invitation, MessageRecipient } from "./types.js";
+import type { Invitation, Message, MessageRecipient } from "./types.js";
 
 export type { WilmaForm } from "./parsers/forms.js";
 export { FormOutsideWilmaError } from "./parsers/forms.js";
@@ -139,7 +138,7 @@ export async function prepareAbsenceReport(client: WilmaClient): Promise<Absence
 export async function sendAbsenceReport(
   client: WilmaClient,
   prepared: AbsenceReportForm,
-  input: { reason: string; text?: string }
+  input: { reason: string; text?: string; beforeSubmit?: () => Promise<void> }
 ): Promise<{ notice: string }> {
   const session = sessionFor(client);
   if (prepared.kind !== "absence-report") throw new TypeError("Expected a form from prepareAbsenceReport()");
@@ -148,6 +147,7 @@ export async function sendAbsenceReport(
   if (prepared.textField) fields = setField(fields, prepared.textField, input.text ?? "");
   fields = withButton(fields, prepared.form, "savebtn");
 
+  if (input.beforeSubmit) await input.beforeSubmit();
   sameSession(session, prepared);
   const answer = await read(await session.submit(prepared.form.action, fields), "The report");
   const refused = pageErrors(answer.$);
@@ -217,13 +217,14 @@ export async function prepareReply(client: WilmaClient, messageId: number): Prom
 }
 
 /** Send the answer (once). */
-export async function sendReply(client: WilmaClient, prepared: ReplyForm, text: string): Promise<void> {
+export async function sendReply(client: WilmaClient, prepared: ReplyForm, text: string, beforeSubmit?: () => Promise<void>): Promise<void> {
   const session = sessionFor(client);
   if (prepared.kind !== "reply") throw new TypeError("Expected a form from prepareReply()");
   if (!text.trim()) throw new TypeError("The answer is empty");
   const before = await sentState(client, prepared.messageId);
   const body = editorBody(prepared.form, text);
   const fields = withButton(setField(prepared.form.fields, prepared.bodyField, body), prepared.form, prepared.mode === "discussion" ? "quickbtn" : "addsavebtn");
+  if (beforeSubmit) await beforeSubmit();
   sameSession(session, prepared);
   const answer = await read(await session.submit(prepared.form.action, fields), "The answer");
   const refused = pageErrors(answer.$);
@@ -293,7 +294,7 @@ export async function prepareMessage(client: WilmaClient, to: { teacherId: strin
  * Send the message (once). `collatedReplies` ticks or clears Wilma's "recipients see each other's replies" box
  * when the form has one; left out, the box stays as Wilma's form has it.
  */
-export async function sendMessage(client: WilmaClient, prepared: MessageForm, input: { subject: string; text: string; collatedReplies?: boolean }): Promise<void> {
+export async function sendMessage(client: WilmaClient, prepared: MessageForm, input: { subject: string; text: string; collatedReplies?: boolean; beforeSubmit?: () => Promise<void> }): Promise<void> {
   const session = sessionFor(client);
   if (prepared.kind !== "message") throw new TypeError("Expected a form from prepareMessage()");
   if (!input.subject.trim()) throw new TypeError("The subject is empty");
@@ -306,6 +307,7 @@ export async function sendMessage(client: WilmaClient, prepared: MessageForm, in
   }
   fields = setField(fields, prepared.subjectField, input.subject);
   fields = withButton(setField(fields, prepared.bodyField, editorBody(prepared.form, input.text)), prepared.form, "addsavebtn");
+  if (input.beforeSubmit) await input.beforeSubmit();
   sameSession(session, prepared);
   const answer = await read(await session.submit(prepared.form.action, fields), "The message");
   const refused = pageErrors(answer.$);
@@ -316,6 +318,11 @@ export async function sendMessage(client: WilmaClient, prepared: MessageForm, in
 
 // ---------------------------------------------------------------------------
 // Event invitations
+
+interface InvitationChecks {
+  /** Final veto after reading the form. Throw if the reviewed invitation or authorization changed. */
+  beforeSubmit?: (message: Message) => Promise<void>;
+}
 
 /**
  * Sign up for an invitation's time slot, or cancel the sign-up. This is what
@@ -330,13 +337,17 @@ export async function answerInvitation(
   messageId: number,
   slotId: string,
   action: "apply" | "cancel",
-  opts: { persons?: number } = {}
+  opts: InvitationChecks & { persons?: number; expectedStart?: Date } = {}
 ): Promise<{ notice: string; invitation: Invitation }> {
   const session = sessionFor(client);
-  const invitation = (await client.messages.get(messageId)).invitation;
+  const message = await client.messages.get(messageId);
+  const invitation = message.invitation;
   if (!invitation) throw new NotOfferedError("This message isn't an event invitation.");
   const slot = invitation.slots.find((s) => s.id === slotId);
   if (!slot) throw new NotOfferedError("The invitation has no such time slot.");
+  if (opts.expectedStart !== undefined && slot.start?.getTime() !== opts.expectedStart.getTime()) {
+    throw new NotOfferedError("The invitation time changed. Review the available times again.");
+  }
   const state = slotState(slot, new Date(), invitation);
   if (action === "apply" && state !== "open") throw new NotOfferedError(`Signing up isn't open for this time (${state}).`);
   if (action === "cancel" && state !== "chosen") throw new NotOfferedError(`This sign-up can't be cancelled (${state}).`);
@@ -352,6 +363,7 @@ export async function answerInvitation(
     ["appliedpersons", String(opts.persons ?? 1)],
     ["kortti", String(messageId)],
   ];
+  if (opts.beforeSubmit) await opts.beforeSubmit(message);
   sameSession(session, { sessionMark: mark });
   const resp = await session.submit("/messages/apply/", fields, {
     headers: { "X-Requested-With": "XMLHttpRequest", Accept: "application/json, text/javascript, */*; q=0.01" },
@@ -385,10 +397,11 @@ export async function answerInvitation(
 export async function declineInvitation(
   client: WilmaClient,
   messageId: number,
-  opts: { undo?: boolean } = {}
+  opts: InvitationChecks & { undo?: boolean } = {}
 ): Promise<{ notice: string; invitation: Invitation }> {
   const session = sessionFor(client);
-  const invitation = (await client.messages.get(messageId)).invitation;
+  const message = await client.messages.get(messageId);
+  const invitation = message.invitation;
   if (!invitation) throw new NotOfferedError("This message isn't an event invitation.");
   if (!invitation.canDecline) throw new NotOfferedError("Wilma doesn't offer \"won't attend\" for this invitation.");
   if (opts.undo ? !invitation.declined : invitation.declined) {
@@ -404,6 +417,7 @@ export async function declineInvitation(
     ["action", opts.undo ? "canceldismiss" : "dismiss"],
     ["kortti", String(messageId)],
   ];
+  if (opts.beforeSubmit) await opts.beforeSubmit(message);
   sameSession(session, { sessionMark: mark });
   const resp = await session.submit("/messages/apply", fields, {
     headers: { "X-Requested-With": "XMLHttpRequest", Accept: "application/json, text/javascript, */*; q=0.01" },

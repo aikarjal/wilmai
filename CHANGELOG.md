@@ -1,7 +1,13 @@
 # Changelog
 
-## Unreleased
+## 2.9.0 (unreleased)
 
+_Releases: wilma-cli, MCP server, Claude Desktop extension, plugin and wilma skill 2.9.0, wilma-client 1.13.0._
+
+**In short:** Guardians can let their assistant send messages, manage invitations and report absences without being asked again for each action.
+
+- MCP starts read-only. Choose **Read and write** per guardian login to enable all write tools. Non-interactive setups can use `--mcp-access read-write` for a saved login or `WILMAI_MCP_ACCESS=read-write` for environment credentials. Thanks to @chenhunghan for [the proposal](https://github.com/aikarjal/wilmai/issues/36).
+- The client checks an optional `expectedStart` when answering invitations. All write functions used by MCP accept a final `beforeSubmit` check.
 - The CLI and MCP login page warn when a school address uses unencrypted HTTP. Scripts receive the warning on stderr and direct requests continue as before.
 
 ## 2.8.0 (2026-12-14)

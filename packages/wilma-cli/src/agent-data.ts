@@ -729,6 +729,15 @@ export class WilmaAccess {
     return student ? matchStudents(students, student) : students;
   }
 
+  /** A write must use one explicit account and a live guardian role. Never fall back to saved children. */
+  async guardianFor(studentNumber: string) {
+    if (this.multi || !studentNumber || this.accounts[0].hidden?.includes(studentNumber)) return null;
+    const client = await this.session(0);
+    const matches = (await client.students()).filter((s) => s.studentNumber === studentNumber);
+    if (matches.length !== 1 || matches[0].role !== "guardian") return null;
+    return { client: client.forStudent(studentNumber), student: matches[0] };
+  }
+
   private async client(student: AccountStudent): Promise<WilmaClient> {
     return (await this.session(student.account)).forStudent(student.studentNumber || null);
   }

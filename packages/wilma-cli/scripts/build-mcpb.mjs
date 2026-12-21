@@ -60,11 +60,12 @@ if (keyringVersion) {
   }
 }
 
-// Ask the bundled server for its tools.
+// List the default tools, independent of any credentials on the build machine.
+// The server advertises additional tools when a guardian enables writes.
 const transport = new StdioClientTransport({
   command: process.execPath,
   args: [join(out, "server", "index.js"), "mcp"],
-  env: { ...process.env, WILMAI_CONFIG_PATH: join(out, ".no-config.json"), WILMAI_NO_BROWSER: "1", WILMAI_NO_UPDATE_CHECK: "1" },
+  env: { WILMAI_CONFIG_PATH: join(out, ".no-config.json"), WILMAI_NO_BROWSER: "1", WILMAI_NO_UPDATE_CHECK: "1" },
 });
 const client = new Client({ name: "wilmai-build", version: pkg.version });
 await client.connect(transport);

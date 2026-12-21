@@ -94,9 +94,9 @@ const COMMAND_HELP: Record<string, CommandHelp> = {
     examples: ["wilma students"],
   },
   login: {
-    usage: ["wilma login [--no-browser]", "wilma login --tenant <url|city> --username <name> [--password-stdin] [--totp-secret <key>]"],
+    usage: ["wilma login [--no-browser]", "wilma login --tenant <url|city> --username <name> [--password-stdin] [--totp-secret <key>] [--mcp-access read-only|read-write]"],
     about:
-      "Log in to Wilma, with a parent's account or a student's own. Opens a one-time login page in the browser where the user picks their school's Wilma; logins are saved on this computer. The page shows every saved Wilma with its children: families with children on different Wilmas add each one there, untick a child Wilma lists twice, log in again or remove a Wilma. Without a browser, pass --tenant and --username with the password on stdin or in WILMA_PASSWORD.",
+      "Log in to Wilma, with a parent's account or a student's own. Opens a one-time login page in the browser where the user picks their school's Wilma; logins are saved on this computer. The page shows every saved Wilma with its children: families with children on different Wilmas add each one there, untick a child Wilma lists twice, log in again or remove a Wilma. Guardians choose Read only (default) or Read and write for MCP. Read and write allows all MCP actions without further WilmAI prompts, including messages, invitations and absence reports. Without a browser, pass --tenant and --username with the password on stdin or in WILMA_PASSWORD.",
     examples: ["wilma login"],
   },
   accounts: {
@@ -127,7 +127,7 @@ const COMMAND_HELP: Record<string, CommandHelp> = {
   },
   mcp: {
     usage: ["wilma mcp"],
-    about: "Run the MCP server over stdio for Claude, ChatGPT and other assistants (the same data as these commands, as tools).",
+    about: "Run the MCP server over stdio for Claude, ChatGPT and other assistants. Read-only by default. Choose Read and write in wilma login or set WILMAI_MCP_ACCESS=read-write for an environment login to allow all MCP writes without further WilmAI prompts.",
     examples: ["npx -y @wilm-ai/wilma-cli@2 mcp"],
   },
   update: { usage: ["wilma update"], about: "Update the CLI with npm.", examples: ["wilma update"] },

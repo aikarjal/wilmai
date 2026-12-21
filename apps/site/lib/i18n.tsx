@@ -347,7 +347,9 @@ const en: Dictionary = {
             WilmAI logs in only to your school&apos;s own Wilma, with your own
             login. There is no middleman, no analytics, and no telemetry. Besides
             Wilma, it opens links in school bulletins when you ask for an
-            attachment, and checks once a day whether a newer version is out. It can&apos;t send messages.
+            attachment, and checks once a day whether a newer version is out. MCP starts read-only.
+            Guardians can enable read and write access for messages, invitations and absence reports.
+            WilmAI then submits changes without asking again.
             Opening a message marks it as read in Wilma. Listing messages or getting a summary leaves them unread.
           </p>
         )
@@ -652,7 +654,9 @@ const fi: Dictionary = {
             Ei välikäsiä, ei analytiikkaa, ei telemetriaa. Wilman lisäksi se
             avaa tiedotteissa olevia linkkejä, kun pyydät liitettä, ja tarkistaa
             kerran päivässä, onko uudempi versio saatavilla.
-            Se ei voi lähettää viestejä. Wilma merkitsee avatun viestin luetuksi.
+            MCP-palvelimella on aluksi vain lukuoikeus. Huoltaja voi sallia viestien lähettämisen,
+            tapahtumakutsuihin vastaamisen ja poissaolojen ilmoittamisen. WilmAI ei silloin pyydä
+            erillistä vahvistusta. Wilma merkitsee avatun viestin luetuksi.
             Viestilistan tai yhteenvedon hakeminen ei merkitse viestejä luetuiksi.
           </p>
         )

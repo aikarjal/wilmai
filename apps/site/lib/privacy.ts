@@ -31,7 +31,7 @@ const en: PrivacyCopy = {
   eyebrow: "privacy",
   title: "Your data stays with you",
   lead: "WilmAI has no server that holds your data, no accounts and no tracking. Your Wilma login and your school data stay on your own computer, and go only where you send them.",
-  updated: "Updated 14 December 2026",
+  updated: "Updated 21 December 2026",
   sections: [
     {
       id: "who",
@@ -65,6 +65,7 @@ const en: PrivacyCopy = {
       paragraphs: [
         "They run on your computer. Your Wilma login is saved in ~/.config/wilmai/config.json, readable only by your user account, with the password scrambled, not encrypted. If you run wilma config secrets auto, the password goes to your computer's keychain instead (the macOS Keychain, Windows Credential Manager or a Linux desktop's Secret Service). The current Wilma session is kept next to the file for at most six hours.",
         "When you connect an AI assistant (Claude, ChatGPT, Codex, OpenClaw or another), what it reads from Wilma goes to that assistant's provider under their terms, the same as if you pasted it into a chat. Your Wilma password doesn't: you type it into the login page, never into the chat.",
+        "The MCP server starts read-only. If a guardian selects Read and write, every MCP app using that login can send messages and replies, manage invitations and report absences for selected children without further WilmAI prompts. Choose Read only on the login page to revoke access. For an environment login, remove WILMAI_MCP_ACCESS and restart the server.",
         "If you configure a private proxy in the CLI or local MCP server, its operator can see the connecting IP address, school hostname, timing and traffic volume. The relay tunnels the encrypted HTTPS connection to Wilma. Saved settings refer to a credential source on the machine running the agent. WilmAI supplies no hosted proxy.",
         "Besides your school's Wilma, the CLI asks npm at most once a day whether there's a newer version (WILMAI_NO_UPDATE_CHECK=1 turns this off), and opens links in school bulletins when you ask for an attachment."
       ]
@@ -125,7 +126,7 @@ const fi: PrivacyCopy = {
   eyebrow: "tietosuoja",
   title: "Tietosi pysyvät sinulla",
   lead: "WilmAI:lla ei ole palvelinta, jolla tietosi olisivat, eikä käyttäjätilejä tai seurantaa. Wilma-tunnuksesi ja koulun tiedot pysyvät omalla tietokoneellasi ja menevät vain sinne, minne itse ne lähetät.",
-  updated: "Päivitetty 14.12.2026",
+  updated: "Päivitetty 21.12.2026",
   sections: [
     {
       id: "who",
@@ -159,6 +160,7 @@ const fi: PrivacyCopy = {
       paragraphs: [
         "Ne toimivat omalla koneellasi. Wilma-tunnuksesi tallennetaan tiedostoon ~/.config/wilmai/config.json, jota vain käyttäjätilisi voi lukea. Salasana on siinä peitettynä, ei salattuna. Komennolla wilma config secrets auto salasana tallennetaan sen sijaan tietokoneesi avainnippuun (macOS:n Avainnippu, Windowsin Tunnistetietojen hallinta tai Linux-työpöydän Secret Service). Voimassa oleva Wilma-istunto pidetään tiedoston vieressä enintään kuusi tuntia.",
         "Kun yhdistät tekoälyavustajan (Claude, ChatGPT, Codex, OpenClaw tai jokin muu), se mitä avustaja lukee Wilmasta menee avustajan tarjoajalle sen ehdoin, aivan kuin liittäisit tekstin keskusteluun. Wilma-salasanasi ei mene: kirjoitat sen kirjautumissivulle, et koskaan keskusteluun.",
+        "MCP-palvelimella on aluksi vain lukuoikeus. Jos huoltaja valitsee Luku ja kirjoitus, kaikki tunnusta käyttävät MCP-sovellukset voivat lähettää viestejä ja vastauksia, hallita tapahtumakutsuja ja ilmoittaa valittujen lasten poissaoloja. WilmAI ei pyydä erillistä vahvistusta. Voit perua oikeuden valitsemalla kirjautumissivulla Vain luku. Jos tunnus on annettu ympäristömuuttujilla, poista WILMAI_MCP_ACCESS ja käynnistä palvelin uudelleen.",
         "Jos määrität komentoriville tai paikalliselle MCP-palvelimelle oman välityspalvelimen, sen ylläpitäjä voi nähdä yhteyden IP-osoitteen, koulun palvelimen nimen, yhteyden ajankohdan ja liikenteen määrän. Wilman HTTPS-yhteys kulkee salattuna välityspalvelimen läpi. Asetuksiin tallennetaan viittaus tunnisteen lähteeseen agentin koneella. WilmAI ei tarjoa välityspalvelinta.",
         "Koulusi Wilman lisäksi komentorivi kysyy npm:stä enintään kerran päivässä, onko uudempaa versiota (WILMAI_NO_UPDATE_CHECK=1 ottaa tämän pois), ja avaa tiedotteiden linkkejä, kun pyydät liitettä."
       ]

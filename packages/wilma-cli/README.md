@@ -69,6 +69,40 @@ wilma mcp
 ```
 Starts a stdio MCP server with Wilma tools (`wilma_summary`, `wilma_schedule`, `wilma_read_news`, …) that return the same data as the commands, plus `wilma_logout`, which ends WilmAI's Wilma session like `wilma logout`. Add it to any MCP client as `npx -y @wilm-ai/wilma-cli@2 mcp`. Setup guides for Claude, ChatGPT, Grok Bot and OpenClaw: https://wilm.ai
 
+### MCP access
+
+Use `wilma_login` or run `wilma login` on your computer. After sign-in, choose one setting under each verified guardian account.
+
+- **Read only** is the default, including for existing installations. Opening a message still marks it as read.
+- **Read and write** enables all supported writes for selected children. Every MCP app using that saved login can submit changes, including in unattended runs. WilmAI does not ask for confirmation again. Your assistant may have its own approval settings.
+
+Choose **Read only** on the same page to revoke writes. Changes take effect immediately for new requests. Removing or replacing a login resets the grant. Logging out ends a session and keeps the saved login and its settings. Direct CLI commands have no write operations for school data.
+
+#### Non-interactive setup
+
+For a saved account, pass the access mode when logging in. Omit the flag for read-only access. This example enables **all writes** for this guardian login.
+
+```sh
+printf '%s' "$PASSWORD" | wilma login --tenant "$SCHOOL_URL" --username "$USERNAME" --password-stdin --mcp-access read-write
+```
+
+For a server using `WILMA_TENANT`, `WILMA_USERNAME` and `WILMA_PASSWORD` directly, set `WILMAI_MCP_ACCESS=read-write` alongside those credentials. Only that environment login gets the grant. Remove the setting or set it to `read-only` and restart the MCP process to revoke it. An environment login takes precedence over saved accounts. A missing or unrecognised value grants no writes to the environment login.
+
+#### Tools
+
+`wilma_account` refreshes the available tools and reports `mcpAccess` per login. Reconnect if the assistant caches the list. Pass the exact `writeAccount` as `account` and the child's student number as `student`. WilmAI checks the guardian role and permission for that child again before submission.
+
+| Tool | Purpose |
+| --- | --- |
+| `wilma_message_recipients` | Find people and groups the school allows this guardian to contact. |
+| `wilma_send_message` | Send a subject and plain text to one or more listed recipient IDs. Multiple recipients may see each other's names. Use `collatedReplies` for an open discussion. |
+| `wilma_reply_message` | Reply in `private` or `discussion` mode. Discussion replies go to everyone on the thread. A mismatched mode stops the send. |
+| `wilma_absence_options` | Check the day Wilma accepts, the reasons the school offers and whether it accepts details. |
+| `wilma_report_absence` | Report the exact date and reason value from those options, with optional text. |
+| `wilma_answer_invitation` | Sign up for one person, cancel, decline or undo a decline. Copy `slotId` and `expectedStart` including the Finnish offset from `wilma_read_message` when booking, cancelling or declining an existing booking. |
+
+The server handles one write at a time and limits submissions to 20 per hour per process. If the result is uncertain, check Wilma before trying again. Only use trusted assistants. A program with independent access to your credentials or session files can act outside MCP.
+
 ## Bulletin attachments
 `wilma news <id>` lists every link in a bulletin (`resources`). Any resource can be downloaded with `wilma news <id> download <resource> [--output <directory>]` (the resource id also accepts a bare number, e.g. `1` for `resource-1`). Wilma-hosted files download through the session; external links are fetched without your Wilma login, and only from public websites. The result's `status` says what happened: `downloaded` (use the returned `path`) or `not_a_file` when the link answered with a web page (for example a sharing link that needs signing in — open it in a browser instead). `--output` defaults to the current directory; existing files are never overwritten.
 

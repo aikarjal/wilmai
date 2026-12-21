@@ -117,7 +117,7 @@ export function mfaCallbackFor(
   };
 }
 
-function hasEnvAccount(env: NodeJS.ProcessEnv = process.env): boolean {
+export function hasEnvAccount(env: NodeJS.ProcessEnv = process.env): boolean {
   return Boolean(env[ENV_VARS.tenant] && env[ENV_VARS.username] && env[ENV_VARS.password]);
 }
 
@@ -316,6 +316,7 @@ export async function saveLogin(
     password: string;
     totpSecret?: string | null;
     students: StudentInfo[];
+    mcpWrite?: boolean;
   },
   choice: StoreChoice = { store: "file" }
 ): Promise<StoredProfile & { note?: string }> {
@@ -369,6 +370,8 @@ export async function saveLogin(
       ...secretFields,
       credentialsStamp: newCredentialsStamp(),
       students: input.students.map(savedStudent),
+      ...(previous?.hidden?.length ? { hidden: previous.hidden } : {}),
+      ...(input.mcpWrite && input.students.some(s => s.role === "guardian") ? { mcpWriteGrant: newCredentialsStamp() } : {}),
       lastStudentNumber: lastStudent?.studentNumber ?? null,
       lastStudentName: lastStudent?.name ?? null,
       lastUsedAt: new Date().toISOString(),

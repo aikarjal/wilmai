@@ -26,6 +26,8 @@ export interface StoredProfile {
   students?: SavedStudent[];
   /** Student numbers of children unticked on the login page (a profile Wilma lists twice): not read. */
   hidden?: string[];
+  /** A new grant identifier on each opt-in. Revoking and granting again invalidates pending writes. */
+  mcpWriteGrant?: string;
   lastStudentNumber?: string | null;
   lastStudentName?: string | null;
   lastUsedAt: string;

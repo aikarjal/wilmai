@@ -21,6 +21,7 @@ export interface SavedLogin {
   url: string;
   username: string;
   role?: "guardian" | "student";
+  writeAccess?: boolean;
   children: { number: string; name: string; hidden?: boolean }[];
 }
 
@@ -34,6 +35,7 @@ export interface LoginPageOptions {
   openedBy?: OpenedBy;
   /** The logins already saved. */
   accounts?: SavedLogin[];
+  managePermissions?: boolean;
 }
 
 /**
@@ -47,8 +49,8 @@ export function renderLoginPage(opts: LoginPageOptions): string {
       heading: "Log in to Wilma",
       intro: "Connect your Wilma account once. Your assistant can then check schedules, homework, exams, messages and news for you.",
       introApp: "{app} asked to connect to your Wilma. Log in once, and {app} can then check schedules, homework, exams, messages and news for you.",
-      introMore: "Add another school's Wilma, or log in again if a password has changed. The logins already saved stay as they are.",
-      introMoreApp: "{app} opened this page. Add another school's Wilma, or log in again if a password has changed. The logins already saved stay as they are.",
+      introMore: "Review assistant access, add another school or log in again if a password has changed.",
+      introMoreApp: "{app} opened this page. Review assistant access, add another school or log in again if a password has changed.",
       who: "Who uses WilmAI",
       parent: "A parent",
       student: "A student",
@@ -98,6 +100,11 @@ export function renderLoginPage(opts: LoginPageOptions): string {
       trustWilmaTitle: "Only to your school's Wilma",
       trustWilma: "Your password goes from this computer straight to your school's Wilma. Your assistant never sees it.",
       trustWilmaHost: "Your password goes from this computer straight to {host}. Your assistant never sees it.",
+      access: "Assistant permissions",
+      readOnly: "Read only",
+      readWrite: "Read and write",
+      scope: "Read and write lets all MCP apps using this login send messages and replies, manage invitations and report absences for selected children without further confirmation from WilmAI. Choose Read only to revoke access.",
+      readNote: "Opening a message marks it as read in Wilma.",
       trustReadTitle: "The same information you see",
       trustRead: "WilmAI reads schedules, messages, news and the rest just as you see them in Wilma.",
       sentTo: "Sent only to {host}",
@@ -110,8 +117,8 @@ export function renderLoginPage(opts: LoginPageOptions): string {
       heading: "Kirjaudu Wilmaan",
       intro: "Yhdistä Wilma-tunnuksesi kerran. Sen jälkeen avustajasi voi tarkistaa lukujärjestykset, läksyt, kokeet, viestit ja tiedotteet puolestasi.",
       introApp: "{app} pyysi yhteyttä Wilmaasi. Kirjaudu kerran, niin {app} voi sen jälkeen tarkistaa lukujärjestykset, läksyt, kokeet, viestit ja tiedotteet puolestasi.",
-      introMore: "Lisää toisen koulun Wilma tai kirjaudu uudelleen, jos salasana on vaihtunut. Jo tallennetut tunnukset säilyvät ennallaan.",
-      introMoreApp: "{app} avasi tämän sivun. Lisää toisen koulun Wilma tai kirjaudu uudelleen, jos salasana on vaihtunut. Jo tallennetut tunnukset säilyvät ennallaan.",
+      introMore: "Tarkista avustajan oikeudet, lisää toisen koulun Wilma tai kirjaudu uudelleen, jos salasana on vaihtunut.",
+      introMoreApp: "{app} avasi tämän sivun. Tarkista avustajan oikeudet, lisää toisen koulun Wilma tai kirjaudu uudelleen, jos salasana on vaihtunut.",
       who: "Kuka käyttää WilmAI:ta",
       parent: "Huoltaja",
       student: "Oppilas",
@@ -161,6 +168,11 @@ export function renderLoginPage(opts: LoginPageOptions): string {
       trustWilmaTitle: "Vain koulusi Wilmaan",
       trustWilma: "Salasanasi lähtee tältä koneelta suoraan koulusi Wilmaan. Avustajasi ei näe sitä.",
       trustWilmaHost: "Salasanasi lähtee tältä koneelta suoraan osoitteeseen {host}. Avustajasi ei näe sitä.",
+      access: "Avustajan oikeudet",
+      readOnly: "Vain luku",
+      readWrite: "Luku ja kirjoitus",
+      scope: "Kirjoitusoikeudella kaikki tätä tunnusta käyttävät MCP-sovellukset voivat lähettää viestejä ja vastauksia, hallita tapahtumakutsuja ja ilmoittaa valittujen lasten poissaoloja. WilmAI ei pyydä erillistä vahvistusta. Voit perua oikeuden valitsemalla Vain luku.",
+      readNote: "Viestin avaaminen merkitsee sen luetuksi Wilmassa.",
       trustReadTitle: "Samat tiedot kuin sinulla",
       trustRead: "WilmAI lukee lukujärjestykset, viestit, tiedotteet ja muut tiedot samoin kuin näet ne Wilmassa.",
       sentTo: "Lähetetään vain osoitteeseen {host}",
@@ -198,7 +210,7 @@ export function renderLoginPage(opts: LoginPageOptions): string {
   .school-top label, .school-top .label { margin:0; }
   input { width:100%; font:inherit; padding:10px 12px; border:1px solid var(--line); border-radius:8px; background:var(--paper); color:var(--ink); }
   input:focus { outline:2px solid var(--teal); outline-offset:1px; }
-  input[type=checkbox] { width:auto; margin:0; accent-color:var(--teal); }
+  input[type=checkbox], input[type=radio] { width:auto; margin:0; accent-color:var(--teal); }
   ul.results { list-style:none; margin:6px 0 0; padding:0; border:1.5px solid var(--teal); border-radius:10px; max-height:340px; overflow:auto; background:var(--card); box-shadow:0 8px 20px rgba(0,0,0,.08); }
   ul.results:empty { display:none; }
   ul.results button { display:block; width:100%; text-align:left; background:none; border:0; border-bottom:1px solid var(--line); padding:11px 14px; font:inherit; font-weight:600; line-height:1.35; color:inherit; cursor:pointer; }
@@ -231,6 +243,9 @@ export function renderLoginPage(opts: LoginPageOptions): string {
   .kids { margin-top:10px; display:flex; flex-direction:column; gap:6px; }
   .kid { display:flex; align-items:center; gap:10px; font-weight:400; margin:0; cursor:pointer; }
   .kids .help { margin:2px 0 0; }
+  .permissions { margin:16px 0 0; padding:0; border:0; min-width:0; }
+  .permissions legend { padding:0; font-weight:600; }
+  .permissions label { margin-top:8px; }
   .remove { margin-top:10px; font-size:14px; }
   .confirm { display:flex; flex-wrap:wrap; align-items:center; gap:8px; color:var(--err); }
   .confirm span { flex:1 1 100%; }
@@ -309,6 +324,7 @@ export function renderLoginPage(opts: LoginPageOptions): string {
   const API = ${jsonForScript(opts.apiBase)};
   const CONFIG_PATH = ${jsonForScript(opts.configPath ?? "")};
   const KEYCHAIN = ${jsonForScript(opts.keychain ?? "")};
+  const MANAGE_PERMISSIONS = ${Boolean(opts.managePermissions)};
   const OPENED_BY = ${jsonForScript(opts.openedBy ?? null)};
   // Every saved login, as the page opened and after each change here.
   let accounts = ${jsonForScript(opts.accounts ?? [])};
@@ -420,6 +436,21 @@ export function renderLoginPage(opts: LoginPageOptions): string {
       const twice = names.find((name, i) => names.indexOf(name) !== i);
       if (twice) group.append(el("p", { className: "help", textContent: t.twice.replace("{name}", twice.split(" ")[0]) }));
       row.append(group);
+    }
+    if (MANAGE_PERMISSIONS && account.role === "guardian") {
+      const field = el("fieldset", { className: "permissions" }, el("legend", { textContent: t.access }));
+      for (const allow of [false, true]) {
+        const radio = el("input", { type: "radio", name: "access-" + account.id, checked: !!account.writeAccess === allow });
+        radio.onchange = async () => {
+          field.disabled = true;
+          busy = true; updateGo();
+          await change("/permissions", { id: account.id, allow });
+          busy = false; updateGo();
+        };
+        field.append(el("label", { className: "kid" }, radio, el("span", { textContent: allow ? t.readWrite : t.readOnly })));
+      }
+      field.append(el("p", { className: "help", textContent: t.scope + " " + t.readNote }));
+      row.append(field);
     }
     if (accounts.length > 1) row.append(removeLink(account));
     return row;

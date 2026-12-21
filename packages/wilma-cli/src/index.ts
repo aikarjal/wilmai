@@ -45,7 +45,7 @@ import { abandonedKeychainCalls, keychainKind, readBackLoginSecrets, SecretStore
 import type { SessionKeys } from "./session-keys.js";
 import { createUniqueDownloadFile } from "./downloads.js";
 import { HOME, homeText } from "./home.js";
-import { openBrowser, startLoginServer } from "./login-server.js";
+import { browserAvailability, openBrowser, startLoginServer } from "./login-server.js";
 import { runMcpServer } from "./mcp.js";
 import { installKind, claimNotice, cliUpdateNotice, isNewerVersion, latestWithin, startUpdateCheck, updateChecksEnabled, type UpdateCheck } from "./update-check.js";
 import { toAgentJson } from "./output-json.js";
@@ -666,6 +666,7 @@ async function handleLogin(args: string[], out: Output) {
     tenant?: string;
     username?: string;
     passwordStdin?: boolean;
+    mcpAccess?: "read-only" | "read-write";
     totpSecret?: string;
     browser: boolean;
   } = { browser: true };
@@ -674,7 +675,11 @@ async function handleLogin(args: string[], out: Output) {
     if (arg === "--tenant") flags.tenant = args[++i];
     else if (arg === "--username") flags.username = args[++i];
     else if (arg === "--password-stdin") flags.passwordStdin = true;
-    else if (arg === "--totp-secret") flags.totpSecret = args[++i];
+    else if (arg === "--mcp-access") {
+      const mode = args[++i];
+      if (mode !== "read-only" && mode !== "read-write") throw new WilmaAiError("invalid_argument", "Use --mcp-access read-only or read-write.");
+      flags.mcpAccess = mode;
+    } else if (arg === "--totp-secret") flags.totpSecret = args[++i];
     else if (arg === "--no-browser") flags.browser = false;
     else if (arg === "--json" || arg === "--text") continue;
     else if (arg === "--password") {
@@ -686,12 +691,13 @@ async function handleLogin(args: string[], out: Output) {
     const students = (stored.students ?? []).map((s) => s.name);
     const secrets = stored.secrets === "keychain" ? "keychain" : "file";
     if (out.json) {
-      out.data({ status: "ok", wilma: stored.tenantName ?? stored.tenantUrl, username: stored.username, students, configPath: getConfigPath(), secrets, ...(stored.note ? { note: stored.note } : {}) });
+      out.data({ status: "ok", mcpAccess: stored.mcpWriteGrant ? "read-write" : "read-only", wilma: stored.tenantName ?? stored.tenantUrl, username: stored.username, students, configPath: getConfigPath(), secrets, ...(stored.note ? { note: stored.note } : {}) });
       return;
     }
     console.log(`Logged in to ${stored.tenantName ?? stored.tenantUrl} as ${stored.username}.`);
     if (students.length) console.log(`Children: ${students.join(", ")}`);
     console.log(secrets === "keychain" ? `Saved to ${getConfigPath()}; the password is in the ${keychainKind()}.` : `Saved to ${getConfigPath()}`);
+    if (stored.mcpWriteGrant) console.log("MCP read and write enabled for this login. WilmAI will not ask again for each action.");
     if (stored.note) console.log(stored.note);
   };
 
@@ -712,18 +718,27 @@ async function handleLogin(args: string[], out: Output) {
     const choice = await chooseSecretStore(await loadConfig(), tenant.url, username);
     const { client, students } = await verifyLoginSession({ tenantUrl: tenant.url, username, password, totpSecret });
     // The next commands continue this session: no second login (or code).
-    const stored = await saveVerifiedLogin({ tenantUrl: tenant.url, tenantName: tenant.name, username, password, totpSecret, students }, client, choice);
+    if (flags.mcpAccess === "read-write" && !students.some(s => s.role === "guardian")) {
+      throw new WilmaAiError("invalid_argument", "MCP write access requires a verified guardian login.");
+    }
+    const stored = await saveVerifiedLogin({
+      tenantUrl: tenant.url, tenantName: tenant.name, username, password, totpSecret, students, mcpWrite: flags.mcpAccess === "read-write",
+    }, client, choice);
     report(stored);
     await flushSessions();
     return;
   }
 
+  if (flags.mcpAccess) throw new WilmaAiError("invalid_argument", "Use --mcp-access with a non-interactive login. In the browser, choose access on the login page.");
+
   // Browser: a one-time page on 127.0.0.1 where the parent logs in.
-  if (flags.browser && openBrowser("about:blank", { dryRun: true }) === "headless") {
+  if (flags.browser && browserAvailability() === "headless") {
     // A cloud computer: the parent can't reach a page served here.
     throw new WilmaAiError("no_browser", HEADLESS_LOGIN_HELP);
   }
+  const managePermissions = flags.browser && browserAvailability() === "available";
   const server = await startLoginServer({
+    managePermissions,
     onSaved: (stored) => {
       if (out.json) return;
       const students = (stored.students ?? []).map((s) => s.name);
@@ -733,12 +748,16 @@ async function handleLogin(args: string[], out: Output) {
     },
   });
   const opened = flags.browser && openBrowser(server.url) === "opened";
+  if (managePermissions && !opened) {
+    server.close();
+    throw new WilmaAiError("no_browser", "Unable to open the login page. For read-only login, use wilma login --no-browser.");
+  }
   if (!out.json) {
     console.log(opened ? "Opening your browser to log in to Wilma…" : "Open this link in a browser on this computer to log in to Wilma:");
-    console.log(`  ${server.url}`);
+    if (!managePermissions) console.log(`  ${server.url}`);
     console.log("Waiting for login (Ctrl+C to cancel)…");
   } else {
-    console.error(JSON.stringify({ status: "waiting", url: server.url }));
+    console.error(JSON.stringify({ status: "waiting", ...(!managePermissions ? { url: server.url } : {}) }));
   }
   // Enter in the terminal finishes too, in case the browser tab was closed without pressing Done.
   const finishOnEnter = () => server.close();
@@ -764,6 +783,7 @@ async function handleLogin(args: string[], out: Output) {
       logins: saved.map((stored) => ({
         wilma: stored.tenantName ?? stored.tenantUrl,
         username: stored.username,
+        mcpAccess: stored.mcpWriteGrant ? "read-write" : "read-only",
         students: (stored.students ?? []).filter((s) => !stored.hidden?.includes(s.studentNumber)).map((s) => s.name),
       })),
       configPath: getConfigPath(),

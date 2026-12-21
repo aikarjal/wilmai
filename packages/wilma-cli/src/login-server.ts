@@ -7,13 +7,14 @@ import { getConfigPath, loadConfig, editConfig, type StoredProfile } from "./con
 import { roleOf } from "./agent-data.js";
 import { removeLogin, saveVerifiedLogin, setHiddenChildren } from "./access.js";
 import { chooseSecretStore, TotpSecretInvalidError, TotpSecretRequiredError, verifyLoginSession } from "./credentials.js";
-import { effectiveSecretStore, keychainKind, keychainProblem, SecretStoreError } from "./secret-store.js";
+import { effectiveSecretStore, keychainKind, keychainProblem, newCredentialsStamp, SecretStoreError } from "./secret-store.js";
 import { normalizeTenantUrl, searchTenants } from "./tenant-search.js";
 import { renderLoginPage, type OpenedBy, type SavedLogin } from "./login-page.js";
 export { renderLoginPage, type LoginPageOptions, type OpenedBy, type SavedLogin } from "./login-page.js";
 
 export interface LoginServer {
   url: string;
+  managePermissions: boolean;
   /** Resolves with the first saved login, or null if the page closed without one. */
   result: Promise<StoredProfile | null>;
   /** Resolves with every login saved on this page once it closes (Done, idle timeout, or close()). */
@@ -34,6 +35,7 @@ function accountsSummary(profiles: StoredProfile[]): SavedLogin[] {
       wilma: p.tenantName ?? p.tenantUrl,
       url: p.tenantUrl,
       username: p.username,
+      ...(p.mcpWriteGrant ? { writeAccess: true } : {}),
       ...(role ? { role } : {}),
       children: (p.students ?? []).map((s) => ({ number: s.studentNumber, name: s.name, ...(p.hidden?.includes(s.studentNumber) ? { hidden: true } : {}) })),
     };
@@ -77,7 +79,14 @@ export function appName(client?: { name?: string; title?: string }): string | un
  * parent presses Done or after 15 idle minutes.
  */
 export async function startLoginServer(
-  opts: { timeoutMs?: number; onSaved?: (profile: StoredProfile) => void; openedBy?: OpenedBy } = {}
+  opts: {
+    timeoutMs?: number;
+    onSaved?: (profile: StoredProfile) => void;
+    openedBy?: OpenedBy;
+    /** Only for a browser launched locally. Never give this URL to an assistant. */
+    managePermissions?: boolean;
+    onPermissionsChanged?: () => Promise<void>;
+  } = {}
 ): Promise<LoginServer> {
   const token = randomBytes(18).toString("base64url");
   const nonce = randomBytes(16).toString("base64");
@@ -125,7 +134,7 @@ export async function startLoginServer(
       });
       // The logins already saved, so adding another Wilma (or logging in again) starts from what's there.
       const accounts = await savedLogins().catch(() => []);
-      res.end(renderLoginPage({ nonce, apiBase: `${base}/api`, configPath: getConfigPath(), keychain: await keychainForPage(), openedBy: opts.openedBy, accounts }));
+      res.end(renderLoginPage({ nonce, apiBase: `${base}/api`, configPath: getConfigPath(), keychain: await keychainForPage(), openedBy: opts.openedBy, managePermissions: opts.managePermissions, accounts }));
       return;
     }
 
@@ -143,6 +152,27 @@ export async function startLoginServer(
       sendJson(res, 200, { status: "ok" });
       setTimeout(() => close(), 300).unref();
       return;
+    }
+
+    if (url.pathname === `${base}/api/permissions` && req.method === "POST") {
+      if (!opts.managePermissions || !fromOwnPage(req) || req.headers.host !== new URL(origin).host) {
+        return sendJson(res, 403, { status: "error", message: "Forbidden" });
+      }
+      const body = (await readJson(req)) as { id?: unknown; allow?: unknown };
+      if (typeof body?.id !== "string" || typeof body.allow !== "boolean") {
+        return sendJson(res, 400, { status: "error", code: "missing_fields" });
+      }
+      await editConfig((config) => {
+        const profile = config.profiles.find((p) => p.id === body.id);
+        if (!profile || (body.allow && roleOf(profile.students ?? []) !== "guardian")) {
+          throw new Error("A saved guardian login is required.");
+        }
+        if (body.allow) profile.mcpWriteGrant = newCredentialsStamp();
+        else delete profile.mcpWriteGrant;
+      });
+      resetIdle();
+      await opts.onPermissionsChanged?.();
+      return sendJson(res, 200, { status: "ok", accounts: await savedLogins() });
     }
 
     // Remove a saved login (its Wilma session ends), or untick children: the page's own buttons.
@@ -164,6 +194,7 @@ export async function startLoginServer(
         const hidden = Array.isArray(body.hidden) ? body.hidden.filter((x): x is string => typeof x === "string") : [];
         await setHiddenChildren(body.id, hidden);
       }
+      await opts.onPermissionsChanged?.();
       sendJson(res, 200, { status: "ok", accounts: await savedLogins() });
       return;
     }
@@ -218,6 +249,7 @@ export async function startLoginServer(
           choice
         );
         if (replaced && replaced.id !== stored.id) await takePlace(stored.id, replaced.id);
+        await opts.onPermissionsChanged?.();
         // Every Wilma login saved so far, so the page can show the whole family.
         sendJson(res, 200, { status: "ok", accounts: await savedLogins(), ...(stored.note ? { note: stored.note } : {}) });
         // What this page saved, for `wilma login` to report (a replaced login isn't).
@@ -275,7 +307,7 @@ export async function startLoginServer(
     settleClosed(saved);
   }
 
-  return { url: `${origin}${base}/`, result, closed, close };
+  return { url: `${origin}${base}/`, managePermissions: !!opts.managePermissions, result, closed, close };
 }
 
 /** A new login in the place of the one it replaces (Log in again with another user or Wilma), which is removed. */
@@ -293,12 +325,17 @@ async function takePlace(id: string, replacedId: string): Promise<void> {
 
 export type BrowserOpenResult = "opened" | "skipped" | "headless";
 
-/** Best-effort: open a URL in the user's default browser. */
-export function openBrowser(url: string, opts: { dryRun?: boolean } = {}): BrowserOpenResult {
+export function browserAvailability(): "available" | "skipped" | "headless" {
   if (process.env.WILMAI_NO_BROWSER) return "skipped";
+  if (process.platform === "linux" && !process.env.DISPLAY && !process.env.WAYLAND_DISPLAY) return "headless";
+  return "available";
+}
+
+/** Best-effort: open a URL in the user's default browser. */
+export function openBrowser(url: string): BrowserOpenResult {
+  const availability = browserAvailability();
+  if (availability !== "available") return availability;
   const platform = process.platform;
-  if (platform === "linux" && !process.env.DISPLAY && !process.env.WAYLAND_DISPLAY) return "headless";
-  if (opts.dryRun) return "skipped";
   const [command, args] =
     platform === "darwin"
       ? ["open", [url]]
