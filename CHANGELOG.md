@@ -1,6 +1,6 @@
 # Changelog
 
-## 2.9.0 (unreleased)
+## 2.9.0 (2026-12-21)
 
 _Releases: wilma-cli, MCP server, Claude Desktop extension, plugin and wilma skill 2.9.0, wilma-client 1.13.0._
 
