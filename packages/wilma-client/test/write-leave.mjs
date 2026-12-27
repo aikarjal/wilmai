@@ -29,7 +29,9 @@ const saved = (html, o = {}) => {
     .replace(/(<textarea[^>]*>)/, (tag) => tag + v.reason);
 };
 const addRow = (html, ...cells) => html.replace("<tbody>\n", `<tbody>\n<tr>${cells.map((c) => `<td>${c}</td>`).join("")}</tr>\n`);
-const oneMore = (o = EN) => addRow(o.list, "Kalevan koulu", o.listed, "21.12.2026", "", "", "");
+// What Wilma has under "Decision" while an application waits
+const undecided = '<a href="/!101/decisions/students/7001/view/9004"></a>';
+const oneMore = (o = EN) => addRow(o.list, "Kalevan koulu", o.listed, "21.12.2026", undecided, "", "");
 
 /** `answer`: what Wilma answers the form with; `after`: the list from then on. Strings are pages, numbers are HTTP statuses. */
 async function setup({ list = EN.list, form = EN.form, answer = saved(form), after = list } = {}) {
@@ -122,7 +124,7 @@ for (const [what, options] of Object.entries({
   "the list can't be read afterwards": { answer: EN.form, after: 500 },
   "the list has a row that isn't understood": { answer: EN.form, after: addRow(oneMore(), "x") },
   "the list wasn't understood before": { list: addRow(EN.list, "x"), answer: EN.form, after: oneMore() },
-  "the new row is another form's": { answer: EN.form, after: addRow(EN.list, "Kalevan koulu", "Application for after-school activities", "21.12.2026", "", "", "") },
+  "the new row is another form's": { answer: EN.form, after: addRow(EN.list, "Kalevan koulu", "Application for after-school activities", "21.12.2026", undecided, "", "") },
   "the new row is a decision": { answer: EN.form, after: addRow(EN.list, "Kalevan koulu", EN.listed, "21.12.2026", "Rejected", "21.12.2026", "") },
 })) {
   const { state, error } = await apply(options);
