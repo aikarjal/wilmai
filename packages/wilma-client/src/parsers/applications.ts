@@ -67,12 +67,18 @@ function parseTable($: CheerioAPI, table: Cheerio<AnyNode>): Pick<SchoolApplicat
       continue;
     }
     // "Nothing about a decision" has to be sure: not a picture without words, nor something in a column that isn't known.
-    const pictured = $(cells[columns.indexOf("decision")]).children().length > 0;
+    // While an application waits, Wilma has a link without words there.
+    const pictured = $(cells[columns.indexOf("decision")]).children().toArray().some((el) => !isBareLink($(el)));
     row.waiting = known.includes("decided") && !row.decision && !row.decided && !row.valid && !pictured && !other.size;
     if (other.size) row.other = Object.fromEntries(other);
     applications.push(row);
   }
   return { applications, complete };
+}
+
+/** A link with an address and nothing else: no picture in it, and no title or class that could say or show something. */
+function isBareLink(el: Cheerio<AnyNode>): boolean {
+  return el.is("a") && !el.children().length && Object.keys(el.attr() ?? {}).join() === "href";
 }
 
 /** The links to new applications for the child whose page this is. */

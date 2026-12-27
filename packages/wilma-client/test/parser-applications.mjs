@@ -43,7 +43,11 @@ const addRow = (row) => english.replace("</tbody></table></div></main>", `${row}
 {
   const waiting = (head, row) => parse(table(head, row)).applications[0].waiting;
   assert.equal(waiting(HEAD, ["Leave", " &nbsp;", ""]), true);
-  assert.equal(waiting(HEAD, ["Leave", '<img src="/ok.png" alt="Myönnetty">', ""]), false, "a picture may be a decision");
+  assert.equal(waiting(HEAD, ["Leave", '<a href="/!101/decisions/students/7001/view/9003"></a>', ""]), true, "Wilma's link without words");
+  assert.equal(waiting(HEAD, ["Leave", '<a href="/!101/decisions/students/7001/view/9003"></a>', "4.9.2026"]), false);
+  for (const decision of ['<img src="/ok.png" alt="Myönnetty">', '<i class="icon-ok"></i>', '<a href="/view/9003"><img src="/ok.png"></a>', '<a href="/view/9003" title="Myönnetty"></a>', '<a href="/view/9003" class="icon-ok"></a>']) {
+    assert.equal(waiting(HEAD, ["Leave", decision, ""]), false, `may be a decision: ${decision}`);
+  }
   assert.equal(waiting(HEAD, ["Leave", "", "4.9.2026"]), false);
   assert.equal(waiting(["Application", "Decision"], ["Leave", ""]), false, "no column for the day of the decision");
   assert.equal(waiting([...HEAD, "Handled"], ["Leave", "", "", "4.9.2026"]), false, "something in a column that isn't known");
