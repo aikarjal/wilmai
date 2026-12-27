@@ -64,7 +64,8 @@ function useFolder(name) {
 }
 useFolder("main");
 
-const baseEnv = { ...process.env, WILMAI_NO_BROWSER: "1", WILMAI_NO_UPDATE_CHECK: "1", WILMAI_KEYCHAIN_TIMEOUT_MS: "300" };
+// Longer than a slow CI runner needs for the fake keychain: after the limit, a login goes to the file.
+const baseEnv = { ...process.env, WILMAI_NO_BROWSER: "1", WILMAI_NO_UPDATE_CHECK: "1", WILMAI_KEYCHAIN_TIMEOUT_MS: "5000" };
 for (const key of ["WILMA_TENANT", "WILMA_USERNAME", "WILMA_PASSWORD", "WILMA_TOTP_SECRET", "WILMAI_NO_SESSION_CACHE", "WILMAI_SECRET_STORE"]) delete baseEnv[key];
 const run = (args, extra = {}) =>
   new Promise((done) =>
@@ -276,7 +277,7 @@ try {
     await login();
     await setKeychain({ hangMs: 4000 });
     const started = Date.now();
-    const hung = await run(["config", "secrets", "auto", "--json"]);
+    const hung = await run(["config", "secrets", "auto", "--json"], { WILMAI_KEYCHAIN_TIMEOUT_MS: "300" });
     assert.ok(Date.now() - started < 3000, `exited after ${Date.now() - started} ms`);
     assert.equal(hung.code, 4);
     assert.equal(JSON.parse(hung.stdout).moved[0].outcome, "failed");
