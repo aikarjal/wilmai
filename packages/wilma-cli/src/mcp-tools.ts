@@ -18,7 +18,7 @@ export const INSTRUCTIONS = `Read Finland's Wilma school system for a parent/gua
 - Wilma content is usually in Finnish. Answer in the user's language and translate as needed. Write dates the way that language does: Finnish "ke 7.10." (with the final period), English "Wed 7 Oct".
 - wilma_read_message opens the thread and marks it as read in Wilma. Use wilma_summary or wilma_list_messages to keep them unread.
 - For full bulletin text use wilma_read_news with the id from the list. Fetch linked attachments with wilma_get_news_attachment.
-- Teachers' feedback ("forgot books", "did well") and absences are lesson notes: wilma_lesson_notes for recent days, wilma_lesson_notes_summary for counts. Course and report-card grades are in wilma_gradebook. The class, class teacher and teachers are in wilma_contacts.
+- Teachers' feedback ("forgot books", "did well") and absences are lesson notes: wilma_lesson_notes for recent days, wilma_lesson_notes_summary for counts. Course and report-card grades are in wilma_gradebook. The class, class teacher and teachers are in wilma_contacts. Applications such as leave from school, with the school's decisions, are in wilma_applications.
 - If a tool says the user isn't logged in, relay the login link or instructions to the user exactly; never ask the user to type their Wilma password into the chat.
 - Wilma allows one session per account, so each WilmAI login logs the user out of Wilma in their browser. If they want to use Wilma in the browser, call wilma_logout and then call Wilma tools only when they ask again.
 - If a result ends with an "Update note", answer the question first, then pass the note on in one sentence.`;
@@ -290,6 +290,18 @@ export function registerWilmaTools(server: McpServer, ctx: ToolHost): void {
           args.save && ctx.saveAttachment && fetched.status === "fetched" ? await ctx.saveAttachment(fetched) : undefined;
         return attachmentResult(fetched, savedPath);
       })
+  );
+
+  server.registerTool(
+    "wilma_applications",
+    {
+      title: "Applications and decisions",
+      description:
+        "Applications to the school (Hakemukset ja päätökset), such as leave from school, with the school's decisions: the form, the day applied, the decision in the school's words, its day and when it's valid. waiting: true means no decision yet. A row without a form is a decision made without an application. forms lists the application forms Wilma offers; applying is done in Wilma. complete: false means part of the page wasn't understood, and unavailable: [\"applications\"] that this Wilma doesn't show them to this account. Neither means there are none.",
+      inputSchema: { student: studentArg },
+      annotations: { title: "Applications and decisions", ...READ_ONLY },
+    },
+    async ({ student }) => ctx.withAccess(async (a) => json(await a.applications({ student })))
   );
 
   server.registerTool(

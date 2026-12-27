@@ -54,6 +54,7 @@ const DATA_COMMANDS = [
   "messages",
   "news",
   "printouts",
+  "applications",
   "students",
 ] as const;
 const OTHER_COMMANDS = ["accounts", "find-school", "home", "login", "logout", "mcp", "update", "config", "help"] as const;
@@ -66,6 +67,7 @@ const ALIASES: Record<string, string> = {
   absences: "notes",
   exam: "exams",
   message: "messages",
+  decisions: "applications",
 };
 
 const MESSAGE_FOLDERS: MessageFolder[] = ["inbox", "archive", "outbox", "drafts", "appointments"];

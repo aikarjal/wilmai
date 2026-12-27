@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- `wilma applications` and `wilma_applications` show applications to the school, such as leave, with its decisions and the forms Wilma offers (`applications.get()` in the client). An application that waits for a decision says so.
 - Opening an invitation with `wilma_read_message` or `wilma messages <id> --json` now shows the open slot count and each time’s booking or cancellation status. Thanks to @chenhunghan for [#35](https://github.com/aikarjal/wilmai/pull/35).
 
 ## 2.9.0 (2026-12-21)

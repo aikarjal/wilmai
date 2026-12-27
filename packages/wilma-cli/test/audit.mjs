@@ -15,6 +15,7 @@ import { matchStudents } from "../dist/agent-data.js";
 
 // Anonymised real pages, shared with the client's tests.
 const real = (name) => readFileSync(new URL(`../../wilma-client/test/fixtures/real/${name}`, import.meta.url), "utf8");
+const synthetic = (name) => readFileSync(new URL(`../../wilma-client/test/fixtures/synthetic/${name}`, import.meta.url), "utf8");
 
 /* ---------------- download names ---------------- */
 assert.equal(sanitizeFileName(" .npmrc"), "npmrc", "no hidden files via a leading space");
@@ -66,6 +67,8 @@ const wilma = createServer(async (req, res) => {
   if (/^\/!\d+\/attendance\/view/.test(req.url)) return send(200, "text/html", real("attendance.html"));
   if (/^\/!7\/gradebook$/.test(req.url)) return send(200, "text/html", real("gradebook.html"));
   if (/^\/!8\/gradebook$/.test(req.url)) return send(200, "text/html", real("gradebook-empty.html"));
+  if (req.url === "/!7/decisions") return send(200, "text/html", synthetic("applications-en.html").replaceAll("/!101/", "/!7/"));
+  if (req.url === "/!8/decisions") return send(403, "text/html", "Forbidden");
   if (/^\/!\d+\/printouts$/.test(req.url)) return send(200, "text/html", real("printouts.html"));
   if (/^\/!\d+\/printouts\/\d+\.pdf$/.test(req.url)) return send(200, "application/pdf", "%PDF-1.4 test");
   send(404, "text/plain", "");
@@ -191,6 +194,23 @@ try {
   assert.equal(summary.since, "2026-01-01");
   assert.ok(Array.isArray(daniella.lessonNotes) && "unreadMessages" in daniella);
   assert.equal(daniella.messages[0].sentAt, "2026-02-05T01:30:00+02:00");
+
+  // Applications and decisions: one child's, and one whose Wilma doesn't show them (which isn't the same as none).
+  const [shown, notShown] = (await json(["applications"])).students;
+  assert.deepEqual(shown.applications.map((a) => [a.applied, a.decision, a.waiting]), [
+    ["2026-12-20", null, true],
+    ["2026-09-03", "Exemption granted", false],
+    [null, "Finnish as a second language", false],
+  ]);
+  assert.equal(shown.forms[1], "Exemption from schoolwork");
+  assert.equal(shown.complete, true);
+  assert.equal("unavailable" in shown, false);
+  assert.deepEqual([notShown.applications, notShown.complete, notShown.unavailable], [[], false, ["applications"]]);
+  const lines = (await run(["decisions", "--text"])).stdout;
+  assert.match(lines, /2026-12-20  A1 Exemption from schoolwork — waiting for a decision/);
+  assert.match(lines, /— Exemption granted \(2026-09-04, valid 2026-09-14 – 2026-09-15\)/);
+  assert.match(lines, /Emilia Mattila\n  This Wilma doesn't show applications/);
+  await jsonError(["applications", "41"], "invalid_argument", /Unexpected "41" after applications/, "applications takes no id");
 
   // Gradebook (one child graded, one not yet) and printouts.
   const gradebooks = await json(["gradebook"]);

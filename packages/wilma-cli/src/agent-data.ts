@@ -938,6 +938,16 @@ export class WilmaAccess {
     return { ...item, student };
   }
 
+  /** Applications and the school's decisions, and the names of the forms Wilma offers (Hakemukset ja päätökset). */
+  async applications(opts: { student?: string } = {}) {
+    return this.perStudent(opts.student, async (client) => {
+      const page = await client.applications.get();
+      // A Wilma that doesn't show them to this account says so (not the same as "no applications").
+      if (!page) return { applications: [], forms: [], complete: false, unavailable: ["applications"] };
+      return { applications: page.applications, forms: page.forms.map((form) => form.name), complete: page.complete };
+    });
+  }
+
   async messages(opts: { student?: string; folder?: MessageFolder; limit?: number } = {}) {
     return this.perStudent(opts.student, async (client) => {
       // Invitations come with the family's answer as Wilma lists it (the same request).

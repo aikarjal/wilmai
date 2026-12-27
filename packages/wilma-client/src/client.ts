@@ -15,6 +15,7 @@ import type {
   OverviewData,
   PastExam,
   Printout,
+  SchoolApplications,
   StudentInfo,
   UpcomingExam,
   WilmaProfile,
@@ -32,6 +33,7 @@ import {
 } from "./parsers/news.js";
 import { addExamTimes, parseExamsHtml, parsePastExamsHtml } from "./parsers/exams.js";
 import { parseAttendanceHtml, summarizeLessonNotes } from "./parsers/attendance.js";
+import { parseApplicationsHtml } from "./parsers/applications.js";
 import { parseGradebookHtml } from "./parsers/gradebook.js";
 import { parsePrintoutsHtml } from "./parsers/printouts.js";
 import { parseOverview } from "./parsers/overview.js";
@@ -528,6 +530,23 @@ export class WilmaClient {
       if (!printout) throw new Error(`Printout "${id}" not found`);
       const response = await this.session.get(printout.path, undefined, { timeoutMs: DOWNLOAD_TIMEOUT_MS });
       return { printout, response };
+    },
+  };
+
+  applications = {
+    /**
+     * Applications and decisions (Hakemukset ja päätökset), e.g. leave from
+     * school, and the application forms Wilma offers. Null when this Wilma
+     * doesn't show them to this account (HTTP 403 or 404).
+     */
+    get: async (): Promise<SchoolApplications | null> => {
+      try {
+        const resp = await this.session.get("/decisions");
+        return parseApplicationsHtml(await resp.text(), resp.url);
+      } catch (err) {
+        if (err instanceof APIError && (err.status === 403 || err.status === 404)) return null;
+        throw err;
+      }
     },
   };
 

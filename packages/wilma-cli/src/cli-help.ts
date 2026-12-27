@@ -87,6 +87,13 @@ const COMMAND_HELP: Record<string, CommandHelp> = {
     about: "PDF documents the school offers (Tulosteet), such as report cards or absence reports; `printouts <id>` downloads one.",
     examples: ["wilma printouts", "wilma printouts 24719 --output ~/Downloads"],
   },
+  applications: {
+    usage: [`wilma applications [${STUDENT}]`],
+    about:
+      "Applications sent to the school, such as leave from school, with its decisions (Hakemukset ja päätökset), and the application forms Wilma offers. waiting: true means no decision yet. complete: false means part of Wilma's page wasn't understood, so there may be applications that aren't listed. Applying is done in Wilma.",
+    examples: ["wilma applications", "wilma applications --student Kiia"],
+    output: "{ students: [{ student, applications: [{ school, form, applied, decision, decided, valid, waiting }], forms: [name], complete, unavailable? }] }",
+  },
   students: {
     usage: ["wilma students"],
     about:
@@ -173,6 +180,7 @@ const OVERVIEW: [string, string][] = [
   ["gradebook", "course and report-card grades"],
   ["contacts", "class, class teacher and teachers"],
   ["printouts [id]", "PDFs such as report cards"],
+  ["applications", "applications such as leave, and the school's decisions"],
   ["students", "the children"],
   ["login", "log in (opens a page in the browser)"],
   ["accounts", "saved logins; accounts remove <n>"],

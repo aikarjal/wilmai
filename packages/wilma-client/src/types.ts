@@ -330,3 +330,40 @@ export interface Printout {
   /** Path on this Wilma, e.g. "/!123/printouts/456.pdf". */
   path: string;
 }
+
+/** A row of "Applications and decisions" (Hakemukset ja päätökset): an application, the school's decision on it, or both. */
+export interface SchoolApplication {
+  school: string | null;
+  /** The form applied on, as the list names it (Helsinki puts a short code before it). Null when the school decided without an application. */
+  form: string | null;
+  /** YYYY-MM-DD */
+  applied: string | null;
+  /** The decision in the school's words, e.g. "Myönnetty". */
+  decision: string | null;
+  /** YYYY-MM-DD */
+  decided: string | null;
+  /** When the decision is valid, as Wilma shows it but with YYYY-MM-DD dates: "2026-09-14 – 2026-09-15", "2025-08-11 –". */
+  valid: string | null;
+  /** An application the school hasn't decided on: Wilma shows nothing about a decision. */
+  waiting: boolean;
+  /** What stands in columns the client doesn't know, by Wilma's heading. Only when there is something. */
+  other?: Record<string, string>;
+}
+
+/** An application form Wilma offers for this child. */
+export interface ApplicationForm {
+  /** The form's number on this Wilma. The same form can have another number in another language. */
+  id: string;
+  /** Its name in the language Wilma answers in. */
+  name: string;
+  /** Path on this Wilma, e.g. "/!123/forms/41/new?sid=5". */
+  path: string;
+}
+
+export interface SchoolApplications {
+  applications: SchoolApplication[];
+  /** The forms under "New application". Wilma may offer more of them in Finnish than in English. */
+  forms: ApplicationForm[];
+  /** False when the list, or a row of it, wasn't understood: there may be applications that aren't here. */
+  complete: boolean;
+}

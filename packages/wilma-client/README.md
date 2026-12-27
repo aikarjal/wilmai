@@ -39,6 +39,7 @@ for (const student of await client.students()) {
   const recipients = await kid.messages.recipients(); // who the parent can write to: own teachers, staff, the other guardian
   const news = await kid.news.list();                 // dated, pinned and older bulletins
   const printouts = await kid.printouts.list();       // PDFs such as report cards
+  const applications = await kid.applications.get();  // applications such as leave, the school's decisions, and the forms offered; null when not shown
 }
 ```
 
@@ -84,7 +85,11 @@ Wilma's times are Finnish wall-clock times. The client reads them as such wherev
 
 ### Where the data comes from
 
-JSON wherever Wilma has it: the account's roles, the front page (overview), message lists and threads, and the timetable API. Bulletins, lesson notes, the gradebook, printouts and the exam calendar exist only as pages and are parsed; the parsers are tested against anonymised copies of real pages. Older Wilma versions without the JSON endpoints fall back to the pages.
+JSON wherever Wilma has it: the account's roles, the front page (overview), message lists and threads, and the timetable API. Bulletins, lesson notes, the gradebook, printouts, the exam calendar, and applications and decisions exist only as pages and are parsed; the parsers are tested against anonymised copies of real pages (applications and decisions against made-up pages built like Helsinki's). Older Wilma versions without the JSON endpoints fall back to the pages.
+
+### Applications and decisions
+
+`applications.get()` reads Wilma's list (`/decisions`) as seen in Helsinki in December 2026, in English and Finnish. An application the school hasn't decided on has `waiting: true`. The list isn't guessed at: when it, or a row of it, is built in another way, `complete` is `false`, and there may be applications that aren't in the result. That includes a Wilma in Swedish, whose headings nobody has reported yet. The forms Wilma offers, and their numbers, depend on the language it answers in.
 
 ### Safety
 
@@ -115,7 +120,7 @@ The forms follow Wilma's pages as seen in October 2026, and the tests prepare th
 
 ### Not covered
 
-Rarely used parts of Wilma stay there: applications and decisions (`/decisions`, e.g. leave from school), forms such as basic information and consents, surveys, assessment discussions, support plans, notification settings and course selection. Explaining absences ("Selvitä") waits until a real case shows its form. Students' own logins (Wilma for students, EDU) aren't supported; this is a guardian's client.
+Rarely used parts of Wilma stay there: filling in applications (`applications.get()` reads them), forms such as basic information and consents, surveys, assessment discussions, support plans, notification settings and course selection. Explaining absences ("Selvitä") waits until a real case shows its form. Students' own logins (Wilma for students, EDU) aren't supported; this is a guardian's client.
 
 ## License
 

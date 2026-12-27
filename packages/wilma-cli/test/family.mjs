@@ -16,6 +16,7 @@ import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js"
 
 // Anonymised real pages, shared with the client's tests.
 const real = (name) => readFileSync(new URL(`../../wilma-client/test/fixtures/real/${name}`, import.meta.url), "utf8");
+const synthetic = (name) => readFileSync(new URL(`../../wilma-client/test/fixtures/synthetic/${name}`, import.meta.url), "utf8");
 
 /** YYYY-MM-DD in Finnish time, `days` from today. */
 const finnishDay = (days = 0) => new Intl.DateTimeFormat("sv-SE", { timeZone: "Europe/Helsinki" }).format(new Date(Date.now() + days * 86_400_000));
@@ -77,6 +78,7 @@ function mockWilma(name, users) {
       return send(200, "application/json", JSON.stringify({ messages: [{ Id: found[0], Subject: found[1], TimeStamp: "2026-11-01 10:00", Sender: `Opettaja ${name}`, ContentHtml: `<p>${name} ${username}</p>` }] }));
     }
     if (/^\/!\d+\/overview$/.test(url)) return send(200, "application/json", "{}");
+    if (/^\/!7\/decisions$/.test(url)) return send(200, "text/html", synthetic("applications-fi.html").replaceAll("/!101/", "/!7/"));
     if (/^\/!\d+\/news$/.test(url)) return send(200, "application/json", "[]");
     if (/^\/!\d+\/attendance\/view/.test(url)) return send(200, "text/html", "<html></html>");
     if (/^\/!\d+\/exams\/calendar$/.test(url)) return send(200, "text/html", "<html></html>");
@@ -243,6 +245,16 @@ try {
     assert.match(tools.find((t) => t.name === "wilma_read_message").description, /marks the message as read/);
     const writes = tools.filter((t) => !t.annotations.readOnlyHint).map((t) => t.name).sort();
     assert.deepEqual(writes, ["wilma_get_news_attachment", "wilma_get_printout", "wilma_login", "wilma_logout", "wilma_read_message"]);
+
+    // The same answer as the CLI's; a Wilma without the page says so for its child only.
+    const applications = await call("wilma_applications");
+    assert.deepEqual(applications, await json(["applications"]));
+    assert.deepEqual(applications.students.map((s) => [s.student.name, s.applications.length, s.unavailable ?? null]), [
+      ["Kiia Example", 4, null],
+      ["Eeli Example", 0, ["applications"]],
+      ["Aino Example", 0, ["applications"]],
+    ]);
+    assert.equal(applications.students[0].applications[0].waiting, true);
 
     const account = await call("wilma_account");
     assert.deepEqual(
