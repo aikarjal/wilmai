@@ -90,7 +90,7 @@ const COMMAND_HELP: Record<string, CommandHelp> = {
   applications: {
     usage: [`wilma applications [${STUDENT}]`],
     about:
-      "Applications sent to the school, such as leave from school, with its decisions (Hakemukset ja päätökset), and the application forms Wilma offers. waiting: true means no decision yet. complete: false means part of Wilma's page wasn't understood, so there may be applications that aren't listed. Applying is done in Wilma.",
+      "Applications sent to the school, such as leave from school, with its decisions (Hakemukset ja päätökset), and the application forms Wilma offers. waiting: true means no decision yet. complete: false means part of Wilma's page wasn't understood, so there may be applications that aren't listed. The CLI doesn't apply; MCP with write access can apply for leave.",
     examples: ["wilma applications", "wilma applications --student Kiia"],
     output: "{ students: [{ student, applications: [{ school, form, applied, decision, decided, valid, waiting }], forms: [name], complete, unavailable? }] }",
   },
@@ -103,7 +103,7 @@ const COMMAND_HELP: Record<string, CommandHelp> = {
   login: {
     usage: ["wilma login [--no-browser]", "wilma login --tenant <url|city> --username <name> [--password-stdin] [--totp-secret <key>] [--mcp-access read-only|read-write]"],
     about:
-      "Log in to Wilma, with a parent's account or a student's own. Opens a one-time login page in the browser where the user picks their school's Wilma; logins are saved on this computer. The page shows every saved Wilma with its children: families with children on different Wilmas add each one there, untick a child Wilma lists twice, log in again or remove a Wilma. Guardians choose Read only (default) or Read and write for MCP. Read and write allows all MCP actions without further WilmAI prompts, including messages, invitations and absence reports. Without a browser, pass --tenant and --username with the password on stdin or in WILMA_PASSWORD.",
+      "Log in to Wilma, with a parent's account or a student's own. Opens a one-time login page in the browser where the user picks their school's Wilma; logins are saved on this computer. The page shows every saved Wilma with its children: families with children on different Wilmas add each one there, untick a child Wilma lists twice, log in again or remove a Wilma. Guardians choose Read only (default) or Read and write for MCP. Read and write allows all MCP actions without further WilmAI prompts, including messages, invitations, absence reports and applications for leave. Without a browser, pass --tenant and --username with the password on stdin or in WILMA_PASSWORD.",
     examples: ["wilma login"],
   },
   accounts: {

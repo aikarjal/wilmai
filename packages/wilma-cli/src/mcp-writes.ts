@@ -2,8 +2,9 @@ import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 import { finnishIsoString, slotState, type MessageRecipient, type WilmaClient } from "@wilm-ai/wilma-client";
 import {
-  answerInvitation, composeToAll, declineInvitation, NotOfferedError, prepareAbsenceReport, prepareMessage,
-  prepareReply, sendAbsenceReport, sendMessage, sendReply, WriteRefusedError,
+  answerInvitation, composeToAll, declineInvitation, leaveDaysProblem, NotOfferedError, prepareAbsenceReport,
+  prepareLeaveApplication, prepareMessage, prepareReply, sendAbsenceReport, sendLeaveApplication, sendMessage,
+  sendReply, WriteRefusedError,
 } from "@wilm-ai/wilma-client/write";
 import { createAccess } from "./access.js";
 import { withProxyScope } from "./cli-proxy.js";
@@ -198,6 +199,35 @@ export function registerWrites(server: McpServer, disconnected: AbortSignal) {
       }
       const { notice } = await sendAbsenceReport(client, form, { reason: args.reason, text: args.text, beforeSubmit });
       return { date: args.date, reason: reason.label, notice };
+    })),
+
+    server.registerTool("wilma_leave_options", {
+      title: "Check the leave form",
+      description: "Wilma's form for leave known in advance, such as a trip: its instructions, the guardian it names as the applicant, and how many applications on it already wait for a decision (null: not known). Not every city's form is known. For being ill today or tomorrow use wilma_absence_options.",
+      inputSchema: target, annotations: READ_ONLY,
+    }, (args, { signal }) => run(args, signal, false, async client => {
+      const { name, guidance, guardian, maxReasonLength, waiting } = await prepareLeaveApplication(client);
+      return { form: name, guidance, guardian, maxReasonLength, waiting };
+    })),
+
+    server.registerTool("wilma_apply_leave", {
+      title: "Apply for leave",
+      description: "Apply to the school for a child's leave on days known in advance. The school decides: wilma_applications shows the decision. Check wilma_leave_options first, and wilma_applications for an earlier application for the same days. One call per child. Use only a reason the guardian wants shared with the school.",
+      inputSchema: {
+        ...target, from: z.iso.date().describe("First day of leave."),
+        to: z.iso.date().describe("Last day of leave. The same as from for one day."), reason: words,
+      },
+      annotations: writes,
+    }, (args, { signal }) => run(args, signal, true, async (client, beforeSubmit) => {
+      const { from, to, reason } = args;
+      const problem = leaveDaysProblem(from, to);
+      if (problem) throw new NotOfferedError(problem);
+      const form = await prepareLeaveApplication(client);
+      if (form.maxReasonLength && reason.length > form.maxReasonLength) throw new NotOfferedError(`The reason can have at most ${form.maxReasonLength} characters.`);
+      const { confirmedBy } = await sendLeaveApplication(client, form, { from, to, reason, beforeSubmit });
+      return { form: form.name, from, to, reason, guardian: form.guardian, notice: confirmedBy === "form"
+        ? "Wilma saved the application and showed it with these days and this reason. It waits for the school's decision."
+        : "Wilma's list has one more application waiting for a decision. The list doesn't show its days: ask the guardian to check them in Wilma." };
     })),
   ];
   for (const tool of tools) tool.disable();

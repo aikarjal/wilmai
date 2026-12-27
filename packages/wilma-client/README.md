@@ -99,17 +99,21 @@ JSON wherever Wilma has it: the account's roles, the front page (overview), mess
 
 ## Writing (experimental)
 
-`@wilm-ai/wilma-client/write` answers messages, writes to teachers, signs up for event invitations and reports absences. Applications using the library manage their own permissions and confirmations. The MCP server enables these operations when a guardian grants read and write access at setup. Ordinary CLI commands do not submit changes.
+`@wilm-ai/wilma-client/write` answers messages, writes to teachers, signs up for event invitations, reports absences and applies for leave. Applications using the library manage their own permissions and confirmations. The MCP server enables these operations when a guardian grants read and write access at setup. Ordinary CLI commands do not submit changes.
 
-For bookings and cancellations, pass `{ expectedStart: slot.start }` to `answerInvitation` after checking the chosen time is present. If the slot has moved on the client's own read, the call fails before submission. Both `answerInvitation` and `declineInvitation` accept an async `beforeSubmit(message)` option. `sendMessage` and `sendAbsenceReport` accept `beforeSubmit` on their input, and `sendReply` accepts it as an optional fourth argument. Throw there to veto a changed invitation or revoked permission. Wilma accepts a slot ID, so a change at the school after the last check can still race the submission.
+For bookings and cancellations, pass `{ expectedStart: slot.start }` to `answerInvitation` after checking the chosen time is present. If the slot has moved on the client's own read, the call fails before submission. Both `answerInvitation` and `declineInvitation` accept an async `beforeSubmit(message)` option. `sendMessage`, `sendAbsenceReport` and `sendLeaveApplication` accept `beforeSubmit` on their input, and `sendReply` accepts it as an optional fourth argument. Throw there to veto a changed invitation or revoked permission. Wilma accepts a slot ID, so a change at the school after the last check can still race the submission.
 
 ```ts
-import { prepareAbsenceReport, sendAbsenceReport } from "@wilm-ai/wilma-client/write";
+import { prepareAbsenceReport, prepareLeaveApplication, sendAbsenceReport, sendLeaveApplication } from "@wilm-ai/wilma-client/write";
 
 const kid = client.forStudent(studentNumber);          // writes are per child
 const form = await prepareAbsenceReport(kid);          // reads Wilma's form; changes nothing
 // form.date is the day Wilma will record (today until 12:00, then tomorrow); form.reasons are the school's.
 await sendAbsenceReport(kid, form, { reason: form.reasons[0].value, text: "Fever" });
+
+// Leave known in advance, for the school to decide on
+const leave = await prepareLeaveApplication(kid);      // form.guidance, form.guardian, form.waiting
+await sendLeaveApplication(kid, leave, { from: "2027-03-01", to: "2027-03-02", reason: "Family trip" });
 ```
 
 - **Two steps, like Wilma's own pages.** `prepare…` reads Wilma's form; `send…` posts it once, as Wilma's page would: the fields Wilma filled in plus what the parent wrote (message bodies as HTML, since Wilma's message forms come with an editor). Also `prepareReply`/`sendReply` (an open discussion's quick reply, or a private answer to the sender), `prepareMessage`/`sendMessage` (to anyone from `messages.recipients()` or `student.get()`, or a teacher by id), and `answerInvitation(kid, messageId, slotId, "apply" | "cancel")`. Prepared forms say who a message goes to (`recipients`).
@@ -118,9 +122,11 @@ await sendAbsenceReport(kid, form, { reason: form.reasons[0].value, text: "Fever
 
 The forms follow Wilma's pages as seen in October 2026, and the tests prepare them from anonymised copies of the real pages. A new message and an answer in an open discussion have been sent on the real Wilma (October 2026). A private answer, signing up for an invitation and an absence report have been tested against a simulated Wilma only, so how they're confirmed may still need adjusting after the first real use. Use `declineInvitation` for “Won’t attend”.
 
+**Leave** (`prepareLeaveApplication`/`sendLeaveApplication`) knows one form: "Exemption from schoolwork" / "Lyhytaikainen poissaolo koulutyöstä", as Helsinki has it (December 2026). Another city's form, or this one with other questions, is `NotOfferedError`; nothing is guessed. Wilma shows the form again after saving, so that alone proves nothing. `confirmedBy: "form"` means that Wilma showed the saved application with its own number and the same days and reason; `"list"` that the list has one more waiting application, without showing its days. The same steps have worked on the real Wilma in [wilma-mcp-app](https://github.com/chenhunghan/wilma-mcp-app), confirmed by the form. How Wilma refuses an application hasn't been seen.
+
 ### Not covered
 
-Rarely used parts of Wilma stay there: filling in applications (`applications.get()` reads them), forms such as basic information and consents, surveys, assessment discussions, support plans, notification settings and course selection. Explaining absences ("Selvitä") waits until a real case shows its form. Students' own logins (Wilma for students, EDU) aren't supported; this is a guardian's client.
+Rarely used parts of Wilma stay there: applications other than leave (`applications.get()` reads them), forms such as basic information and consents, surveys, assessment discussions, support plans, notification settings and course selection. Explaining absences ("Selvitä") waits until a real case shows its form. Students' own logins (Wilma for students, EDU) aren't supported; this is a guardian's client.
 
 ## License
 

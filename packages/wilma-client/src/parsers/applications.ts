@@ -95,7 +95,7 @@ function parseApplicationForms($: CheerioAPI, pageUrl: string): ApplicationForm[
 }
 
 /** An element's words, with a space between its parts: `<div>Myönnetty</div><div>Laine</div>` isn't "MyönnettyLaine". */
-function words(nodes: Cheerio<AnyNode>): string {
+export function words(nodes: Cheerio<AnyNode>): string {
   const out: string[] = [];
   const walk = (node: AnyNode): void => {
     if (node.type === "text") out.push(node.data);
@@ -106,7 +106,7 @@ function words(nodes: Cheerio<AnyNode>): string {
 }
 
 /** Every date in a text as YYYY-MM-DD. A day that doesn't exist, such as 31.2., stays as Wilma wrote it. */
-function isoDates(text: string): string {
+export function isoDates(text: string): string {
   return text.replace(/\b(\d{1,2})\.(\d{1,2})\.(\d{4})\b/g, (written, d: string, m: string, y: string) => {
     const iso = `${y}-${m.padStart(2, "0")}-${d.padStart(2, "0")}`;
     const date = new Date(`${iso}T12:00:00Z`);

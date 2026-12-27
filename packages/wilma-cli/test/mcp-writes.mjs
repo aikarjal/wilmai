@@ -43,6 +43,8 @@ import { startLoginServer } from "../dist/login-server.js";
   assert.equal(other.slots[0].selectedByOther, "Another guardian");
 }
 
+const synthetic = async page => (await readFile(new URL(`../../wilma-client/test/fixtures/synthetic/${page}`, import.meta.url), "utf8")).replaceAll("/!101/", "/!123/");
+const day = n => new Date(Date.now() + n * 86_400_000).toISOString().slice(0, 10);
 const temp = await mkdtemp(join(tmpdir(), "wilmai-writes-"));
 const config = join(temp, "config.json");
 const browser = join(temp, "browser");
@@ -99,12 +101,20 @@ const school = createServer(async (req, res) => {
       <select name="type"><option value="83">Terveydellinen syy</option></select>
       <input type="text" name="text"><button type="submit" name="savebtn">Send</button></form>`);
   }
+  if (path === "/decisions") return html(await synthetic("applications-en.html"));
+  if (path === "/forms/41/new?sid=5") return html(await synthetic("leave-form-en.html"));
   if (req.method === "POST") {
     let data = "";
     for await (const chunk of req) data += chunk;
     const fields = new URLSearchParams(data);
     state.posts.push(path);
     state.last = Object.fromEntries(fields);
+    if (path === "/forms/41/new") {
+      const form = await synthetic("leave-form-en.html");
+      if (state.silent) return html(form);
+      return html(form.replace('id="EditId" value="0"', 'id="EditId" value="777"').replace(/(name="(pfield90[12])" id="[^"]*" value=)""/g, (_, input, field) => `${input}"${fields.get(field)}"`)
+        .replace(/(<textarea[^>]*>)/, tag => tag + fields.get("pfield903")));
+    }
     if (path === "/attendance/savereport") return html('<div class="alert alert-success">Saved</div>');
     if (path === "/messages/compose") {
       state.outbox ??= [];
@@ -261,10 +271,30 @@ try {
     assert.equal(state.last.type, "83");
     assert.equal(state.last.text, report.text);
     assert.deepEqual(state.posts.slice(5), ["/messages/compose", "/messages/compose", "/messages/collatedreply/46", "/attendance/savereport"]);
+
+    const leaveForm = await ok("wilma_leave_options", {});
+    assert.equal(leaveForm.form, "Exemption from schoolwork");
+    assert.equal(leaveForm.guardian, "Liisa Virtanen");
+    assert.equal(leaveForm.waiting, 1);
+    assert.doesNotMatch(JSON.stringify(leaveForm), /page-key|pfield|A1B2/);
+    const leave = { from: day(30), to: day(31), reason: "Family trip" };
+    await denied("wilma_apply_leave", { ...leave, to: day(29) });
+    await denied("wilma_apply_leave", { ...leave, from: day(-2) });
+    await denied("wilma_apply_leave", { ...leave, reason: " " });
+    await denied("wilma_apply_leave", { ...leave, student: "999" });
+    const applied = await ok("wilma_apply_leave", leave);
+    assert.equal(applied.status, "confirmed");
+    assert.match(applied.notice, /these days and this reason/);
+    assert.equal(state.last.pfield901, leave.from.split("-").reverse().join("."));
+    assert.equal(state.last.pfield903, leave.reason);
+    state.silent = true;
+    assert.match(text(await call("wilma_apply_leave", { account, student: "123", ...leave })), /may have reached Wilma.*Do not retry/);
+    state.silent = false;
+    assert.deepEqual(state.posts.slice(9), ["/forms/41/new", "/forms/41/new"]);
     await assert.rejects(readFile(browser), "no per-action browser prompts");
     await grant(false);
     assert.equal(await find(client), undefined);
-    for (const [tool, args] of [[name, apply], ["wilma_send_message", message], ["wilma_report_absence", report], ["wilma_reply_message", { ...reply, id: 45 }]]) {
+    for (const [tool, args] of [[name, apply], ["wilma_send_message", message], ["wilma_report_absence", report], ["wilma_reply_message", { ...reply, id: 45 }], ["wilma_apply_leave", leave]]) {
       assert.equal((await second.callTool({ name: tool, arguments: { account, student: "123", ...args } })).isError, true, "stale tool list cannot bypass revocation");
     }
     await grant(true);
