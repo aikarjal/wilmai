@@ -90,9 +90,9 @@ const COMMAND_HELP: Record<string, CommandHelp> = {
   applications: {
     usage: [`wilma applications [${STUDENT}]`],
     about:
-      "Applications sent to the school, such as leave from school, with its decisions (Hakemukset ja päätökset), and the application forms Wilma offers. waiting: true means no decision yet. complete: false means part of Wilma's page wasn't understood, so there may be applications that aren't listed. The CLI doesn't apply; MCP with write access can apply for leave.",
+      "Applications sent to the school, such as leave from school, with its decisions (Hakemukset ja päätökset), and the application forms Wilma offers. waiting: true means no decision yet. complete: false means part of Wilma's page wasn't understood, so there may be applications that aren't listed. unverified: true means Wilma answered with a page that isn't this child's, so nothing is shown. The CLI doesn't apply; MCP with write access can apply for leave.",
     examples: ["wilma applications", "wilma applications --student Kiia"],
-    output: "{ students: [{ student, applications: [{ school, form, applied, decision, decided, valid, waiting }], forms: [name], complete, unavailable? }] }",
+    output: "{ students: [{ student, applications: [{ school, form, applied, decision, decided, valid, waiting }], forms: [name], complete, unavailable?, unverified? }] }",
   },
   students: {
     usage: ["wilma students"],

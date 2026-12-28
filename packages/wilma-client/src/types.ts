@@ -366,4 +366,6 @@ export interface SchoolApplications {
   forms: ApplicationForm[];
   /** False when the list, or a row of it, wasn't understood: there may be applications that aren't here. */
   complete: boolean;
+  /** Only when Wilma answered with a page that isn't this child's: nothing on it is returned, and `complete` is false. */
+  unverified?: true;
 }

@@ -274,6 +274,7 @@ export function formatText(command: string, action: string | null, result: any):
     case "applications":
       return perStudent(result, "applications", (items: SchoolApplication[], _student, entry) => {
         if ((entry.unavailable as string[] | undefined)?.includes("applications")) return ["  This Wilma doesn't show applications and decisions to this account."];
+        if (entry.unverified) return ["  Wilma's answer wasn't this child's page, so it isn't shown: look in Wilma (Hakemukset ja päätökset)."];
         const forms = entry.forms as string[];
         return [
           ...items.map((a) => `  ${applicationLine(a)}`),

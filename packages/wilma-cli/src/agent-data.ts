@@ -944,7 +944,7 @@ export class WilmaAccess {
       const page = await client.applications.get();
       // A Wilma that doesn't show them to this account says so (not the same as "no applications").
       if (!page) return { applications: [], forms: [], complete: false, unavailable: ["applications"] };
-      return { applications: page.applications, forms: page.forms.map((form) => form.name), complete: page.complete };
+      return { applications: page.applications, forms: page.forms.map((form) => form.name), complete: page.complete, ...(page.unverified ? { unverified: true } : {}) };
     });
   }
 

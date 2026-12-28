@@ -50,6 +50,14 @@ const server = createServer((req, res) => {
   if (path === "/!1/decisions") return send(200, "text/html", synthetic("applications-en.html").replaceAll("/!101/", "/!1/"));
   if (path === "/!2/decisions") return send(403, "text/html", "Forbidden");
   if (path === "/!3/decisions") return send(500, "text/html", "");
+  // Redirects: to a sibling, to a child whose number only begins the same, to no child, and within the same child.
+  const moved = { "/!4/decisions": "/!1/decisions", "/!10/decisions": "/!1/decisions", "/!5/decisions": "/decisions", "/!6/decisions": "/!6/decisions/list" }[path];
+  if (moved) {
+    res.writeHead(302, { Location: base + moved });
+    return res.end();
+  }
+  if (path === "/decisions") return send(200, "text/html", synthetic("applications-en.html"));
+  if (path === "/!6/decisions/list") return send(200, "text/html", synthetic("applications-en.html").replaceAll("/!101/", "/!6/"));
   if (path === "/!1/news") return send(200, "text/html", fixture("news-list.html"));
   // A Wilma that doesn't show a guardian its bulletins (Helsinki's answers 403), with the session alive.
   if (path === "/!2/news") return send(403, "text/html", "Forbidden");
@@ -119,6 +127,13 @@ try {
   assert.equal(applications.forms[1].path, "/!1/forms/41/new?sid=5");
   assert.equal(await older.applications.get(), null);
   await assert.rejects(client.forStudent("3").applications.get(), /500/);
+  // A redirect must not put one child's list and forms under another child's name.
+  const notThisChild = { applications: [], forms: [], complete: false, unverified: true };
+  for (const [number, why] of [["4", "a sibling's page"], ["10", "a number that begins the same"], ["5", "a page without a child"]]) {
+    assert.deepEqual(await client.forStudent(number).applications.get(), notThisChild, why);
+  }
+  const redirected = await client.forStudent("6").applications.get();
+  assert.deepEqual([redirected.applications.length, redirected.forms[1].path, redirected.complete, "unverified" in redirected], [applications.applications.length, "/!6/forms/41/new?sid=5", true, false], "a redirect within the same child");
 
   // Exams: the front page's list, with times from the calendar when it can be read.
   const exams = await kid.exams.upcoming();

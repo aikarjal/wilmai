@@ -176,7 +176,7 @@ PDF documents the school offers, such as report cards or absence reports (it var
 ```bash
 wilma applications
 ```
-Applications to the school, such as leave from school, with its decisions (Hakemukset ja päätökset), in wilma-cli versions that list the command in `wilma --help`. `waiting: true` means the school hasn't decided yet; `decision` is in the school's words, and `valid` says when it applies. A row without a `form` is a decision the school made without an application. `forms` lists the application forms Wilma offers (often more of them when Wilma is in Finnish). With `complete: false`, or `applications` in `unavailable`, don't say that there are none: ask the user to look in Wilma.
+Applications to the school, such as leave from school, with its decisions (Hakemukset ja päätökset), in wilma-cli versions that list the command in `wilma --help`. `waiting: true` means the school hasn't decided yet; `decision` is in the school's words, and `valid` says when it applies. A row without a `form` is a decision the school made without an application. `forms` lists the application forms Wilma offers (often more of them when Wilma is in Finnish). With `complete: false`, `applications` in `unavailable`, or `unverified: true` (Wilma answered with a page that isn't this child's), don't say that there are none: ask the user to look in Wilma.
 
 ### Bulletin attachments
 
