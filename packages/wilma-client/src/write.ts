@@ -23,7 +23,7 @@ import * as cheerio from "cheerio";
 import type { CheerioAPI } from "cheerio";
 import type { WilmaClient } from "./client.js";
 import { finnishDateString } from "./finnish-time.js";
-import { SessionEndedError, type WilmaSession } from "./session.js";
+import { APIError, SessionEndedError, type WilmaSession } from "./session.js";
 import { sessionOf } from "./internal.js";
 import { pageErrors, pageFormkey, pageNotices, readForm, setField, wilmaPath, type WilmaForm } from "./parsers/forms.js";
 import { leaveFormsOf, parseLeaveForm, showsSavedLeave, waitingOn, type LeaveForm } from "./parsers/leave-form.js";
@@ -197,6 +197,8 @@ export interface LeaveApplicationForm {
 /** The longest leave one application may cover here, so that a mistyped year isn't sent. */
 export const LEAVE_MAX_DAYS = 31;
 
+const CHECK_LEAVE = "Check Applications and decisions (Hakemukset ja päätökset) in Wilma before applying again.";
+
 /** Why these days can't be applied for (YYYY-MM-DD, both included), or null when they can. */
 export function leaveDaysProblem(from: string, to: string, today: string = finnishDateString()): string | null {
   const [first, last] = [from, to].map((day) => new Date(`${day}T12:00:00Z`));
@@ -260,19 +262,25 @@ export async function sendLeaveApplication(
   ];
   const fields = withButton(sent.reduce((all, [name, value]) => setField(all, name, value), prepared.form.fields), prepared.form, "savebtn");
 
+  const sid = fields.find(([name]) => name === "sid")?.[1];
+
   if (input.beforeSubmit) await input.beforeSubmit();
   sameSession(session, prepared);
-  const resp = await session.submit(prepared.form.action, fields);
+  const resp = await session.submit(prepared.form.action, fields, { mark: prepared.sessionMark }).catch((err: unknown) => {
+    // Any answer but "the session had ended" can come after Wilma took it.
+    if (err instanceof APIError && !(err instanceof SessionEndedError)) throw new WriteUnconfirmedError(`${err.message}. ${CHECK_LEAVE}`);
+    throw err;
+  });
   const html = await resp.text();
   // A status alone doesn't say whether the application was saved; what the page shows does.
   if (resp.ok && /<\/html>/i.test(html)) {
     const $ = cheerio.load(html);
     const errors = pageErrors($);
     const refused = errors !== prepared.errorsBefore ? errors : null;
-    if (!refused && showsSavedLeave($, resp.url, prepared.link, sent)) return;
+    if (!refused && showsSavedLeave($, resp.url, prepared.link, sent, sid)) return;
     if (refused && isUnsaved($, resp.url, prepared.link)) throw new WriteRefusedError(`Wilma didn't take the application: ${refused}`);
   }
-  throw new WriteUnconfirmedError("Wilma didn't show the application saved with these days and this reason. Check Applications and decisions (Hakemukset ja päätökset) in Wilma before applying again.");
+  throw new WriteUnconfirmedError(`Wilma didn't show the application saved with these days and this reason. ${CHECK_LEAVE}`);
 }
 
 /** Wilma gave the form back as a new one, to be filled in again. */

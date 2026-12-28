@@ -177,7 +177,7 @@ export function renderLoginPage(opts: LoginPageOptions): string {
       scope: "Kirjoitusoikeudella kaikki tätä tunnusta käyttävät MCP-sovellukset voivat lähettää viestejä ja vastauksia, hallita tapahtumakutsuja ja ilmoittaa valittujen lasten poissaoloja. WilmAI ei pyydä erillistä vahvistusta. Voit perua oikeuden valitsemalla Vain luku.",
       readNote: "Viestin avaaminen merkitsee sen luetuksi Wilmassa.",
       leave: "Myös poissaololuvan hakeminen",
-      leaveScope: "Etukäteen tiedossa olevaa poissaoloa varten, esimerkiksi matkan takia. Avustajat voivat silloin lähettää koululle valittujen lasten hakemuksia ilman WilmAI:n erillistä vahvistusta. Toimii toistaiseksi vain Helsingin Wilmassa.",
+      leaveScope: "Etukäteen tiedossa olevaa poissaoloa, esimerkiksi matkaa, varten. Avustajat voivat silloin lähettää koululle valittujen lasten poissaolohakemuksia ilman WilmAI:n erillistä vahvistusta. Toimii toistaiseksi vain Helsingin Wilmassa.",
       trustReadTitle: "Samat tiedot kuin sinulla",
       trustRead: "WilmAI lukee lukujärjestykset, viestit, tiedotteet ja muut tiedot samoin kuin näet ne Wilmassa.",
       sentTo: "Lähetetään vain osoitteeseen {host}",

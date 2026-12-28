@@ -80,7 +80,7 @@ export function parseLeaveForm($: CheerioAPI, pageUrl: string, link: Application
 }
 
 /** Whether a page shows this application saved: this child's, with a number of its own, and exactly what was sent. */
-export function showsSavedLeave($: CheerioAPI, pageUrl: string, link: ApplicationForm, sent: [string, string][]): boolean {
+export function showsSavedLeave($: CheerioAPI, pageUrl: string, link: ApplicationForm, sent: [string, string][], sid?: string): boolean {
   const found = formsWithId($, link.id);
   if (found.length !== 1) return false;
   const child = childOf(link.path);
@@ -91,7 +91,7 @@ export function showsSavedLeave($: CheerioAPI, pageUrl: string, link: Applicatio
   } catch {
     return false; // it points outside Wilma
   }
-  if (!isOneSchool(form, link, pageUrl)) return false;
+  if (!isOneSchool(form, link, pageUrl) || form.fields.some(([name, value]) => name === "sid" && value !== sid)) return false;
   if (!form.action.startsWith(`${child}/forms/`)) return false;
   const shows = (name: string, right: (value: string) => boolean) => {
     const values = form.fields.filter(([n]) => n === name).map(([, v]) => v);

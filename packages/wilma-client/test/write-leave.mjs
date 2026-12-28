@@ -40,15 +40,20 @@ const forChild = (html, number) => html.replaceAll("/!101/", `/!${number}/`);
  * `answer`: what Wilma answers the form with; `after`: the list from then on. Strings are pages, numbers are HTTP
  * statuses, objects are redirects. Child 102 has the same list and form, under its own addresses.
  */
-async function setup({ list = EN.list, form = EN.form, answer = typeof form === "string" ? saved(form) : 500, after = list, baseUrl = HELSINKI } = {}) {
+async function setup({ list = EN.list, form = EN.form, answer = typeof form === "string" ? saved(form) : 500, after = list, baseUrl = HELSINKI, relogin = false } = {}) {
   const state = { posts: [], alive: true, logins: 0 };
   const reply = (status, body = "", headers = {}, setCookies = []) => ({ status, headers: new Headers({ "content-type": "text/html; charset=utf-8", ...headers }), setCookies, body });
   const show = (page) => {
     if (page instanceof Error) throw page;
-    return typeof page === "number" ? reply(page) : typeof page === "object" ? reply(303, "", page) : reply(200, page);
+    return typeof page === "number" ? reply(page) : typeof page === "object" ? reply(page.status ?? 303, "", { location: page.location }) : reply(200, page);
   };
   const transport = async (req) => {
     const url = new URL(req.url);
+    if (url.pathname === "/login" && req.method === "GET" && state.logins) {
+      state.reviving = true;
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      state.alive = true;
+    }
     if (url.pathname === "/login" && req.method === "GET") return reply(200, '<input type="hidden" name="SESSIONID" value="s">');
     if (url.pathname === "/login") {
       state.logins += 1;
@@ -57,6 +62,7 @@ async function setup({ list = EN.list, form = EN.form, answer = typeof form === 
     if (!state.alive) return reply(req.method === "POST" ? 403 : 302, "", { location: "/login" });
     if (req.method === "POST") {
       state.posts.push({ path: url.pathname + url.search, body: req.body });
+      if (answer.endsAfter) state.alive = false; // Wilma took the form, and the page after it says the session is gone
       return show(answer);
     }
     if (url.pathname === "/!101/decisions") return show(state.posts.length ? after : list);
@@ -66,7 +72,7 @@ async function setup({ list = EN.list, form = EN.form, answer = typeof form === 
     if (url.pathname.startsWith("/!102/forms/")) return show(forChild(EN.form, 102));
     return reply(url.pathname === "/" || url.pathname === "/!101/" ? 200 : 404, "<html></html>");
   };
-  const account = await WilmaClient.login({ baseUrl, username: "parent", password: "right" }, undefined, { transport, relogin: false });
+  const account = await WilmaClient.login({ baseUrl, username: "parent", password: "right" }, undefined, { transport, relogin });
   return { state, account, child: account.forStudent("101") };
 }
 const apply = async (options, input = LEAVE) => {
@@ -132,6 +138,11 @@ for (const [what, options] of Object.entries({
   "HTTP 500": { answer: 500 },
   "another school's form": { answer: saved(EN.form).replace('name="sid" value="5"', 'name="sid" value="6"') },
   "the saved form, on another child's page": { answer: { location: "/!103/forms" } },
+  "a 307 to a sibling's form, which would send it again": { answer: { status: 307, location: "/!102/forms/41/new" } },
+  "a 308 to the same form": { answer: { status: 308, location: "/!101/forms/41/new" } },
+  "a redirect to another site": { answer: { location: "https://other.example/" } },
+  "the session ends after Wilma took it": { answer: { location: "/!101/forms/41/new", endsAfter: true } },
+  "another school's form, when the link names none": { list: EN.list.replaceAll("?sid=5", ""), answer: saved(EN.form).replace('name="sid" value="5"', 'name="sid" value="6"') },
   "a redirect to a sibling's page": { answer: { location: "/!102/decisions" } },
   // One more waiting application can be the other guardian's, and the list shows neither its days nor its reason.
   "one more on the list, the form back empty": { answer: EN.form, after: oneMore() },
@@ -230,6 +241,20 @@ for (const [what, options, why] of [
   assert.equal(state.posts.length, 0);
   await assert.rejects(sendLeaveApplication(child, form, { ...LEAVE, beforeSubmit: async () => { state.alive = false; } }), SessionEndedError);
   assert.equal(state.posts.length + state.logins, 1, "one login, and nothing reached the form");
+}
+{
+  // Another request is logging in again just when the form would be sent: it isn't posted under the new session.
+  const { state, account, child } = await setup({ relogin: true });
+  const form = await prepareLeaveApplication(child);
+  let other;
+  const beforeSubmit = async () => {
+    state.alive = false;
+    other = account.forStudent("102").applications.get();
+    while (!state.reviving) await new Promise((resolve) => setTimeout(resolve, 1));
+  };
+  await assert.rejects(sendLeaveApplication(child, form, { ...LEAVE, beforeSubmit }), SessionEndedError);
+  await other;
+  assert.deepEqual([state.logins, state.posts.length], [2, 0]);
 }
 
 console.log("write-leave: all assertions passed");
