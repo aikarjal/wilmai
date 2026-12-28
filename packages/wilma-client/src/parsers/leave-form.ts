@@ -47,6 +47,7 @@ export function leaveFormsOf(forms: ApplicationForm[]): ApplicationForm[] {
 export function parseLeaveForm($: CheerioAPI, pageUrl: string, link: ApplicationForm): LeaveForm | string {
   const found = formsWithId($, link.id);
   if (found.length !== 1) return "the form isn't on its page";
+  if (childOf(pageUrl) !== childOf(link.path)) return "it's on another child's page";
   const form = readForm($, found, pageUrl);
   if (pathOf(form.action) !== pathOf(link.path)) return "it posts somewhere else";
   const value = (name: string) => form.fields.filter(([n]) => n === name).map(([, v]) => v);
@@ -57,6 +58,7 @@ export function parseLeaveForm($: CheerioAPI, pageUrl: string, link: Application
   if (hidden.sort().join() !== HIDDEN.join()) return "its hidden fields are different";
   if (value("editid")[0] !== "0") return "it isn't a new application";
   if (HIDDEN.some((name) => !value(name)[0])) return "a key is missing";
+  if (!isOneSchool(form, link, pageUrl)) return "it's for another school";
 
   const asked = controls.filter((el) => !["hidden", "submit", "image", "button", "reset"].includes(typeOf(el)));
   const isAsked = QUESTIONS.every(({ kind, labels }, i) => {
@@ -77,17 +79,19 @@ export function parseLeaveForm($: CheerioAPI, pageUrl: string, link: Application
   return { form, fields: { from, to, reason, guardian }, guardian: value(guardian)[0].trim(), maxReasonLength: max > 0 ? max : null, guidance };
 }
 
-/** Whether a page shows this application saved: a number of its own, and exactly what was sent. */
+/** Whether a page shows this application saved: this child's, with a number of its own, and exactly what was sent. */
 export function showsSavedLeave($: CheerioAPI, pageUrl: string, link: ApplicationForm, sent: [string, string][]): boolean {
   const found = formsWithId($, link.id);
   if (found.length !== 1) return false;
-  const child = /^\/![^/]+/.exec(link.path)?.[0] ?? "";
+  const child = childOf(link.path);
+  if (childOf(pageUrl) !== child) return false;
   let form: WilmaForm;
   try {
     form = readForm($, found, pageUrl);
   } catch {
     return false; // it points outside Wilma
   }
+  if (!isOneSchool(form, link, pageUrl)) return false;
   if (!form.action.startsWith(`${child}/forms/`)) return false;
   const shows = (name: string, right: (value: string) => boolean) => {
     const values = form.fields.filter(([n]) => n === name).map(([, v]) => v);
@@ -114,4 +118,12 @@ export function waitingOn(page: SchoolApplications | null, link: ApplicationForm
 }
 
 const formsWithId = ($: CheerioAPI, id: string) => $("form").filter((_, f) => $(f).find('input[name="formid"]').first().attr("value") === id);
+/** "/!123" of an address or a path on this Wilma. */
+const childOf = (address: string) => /^\/![^/]+/.exec(new URL(address, "https://wilma.invalid").pathname)?.[0] ?? "";
+/** A child can have two schools: every place that names one (sid) has to name the same. */
+function isOneSchool(form: WilmaForm, link: ApplicationForm, pageUrl: string): boolean {
+  const inAddresses = [link.path, pageUrl, form.action].flatMap((address) => new URL(address, "https://wilma.invalid").searchParams.getAll("sid"));
+  const onForm = form.fields.filter(([name]) => name === "sid").map(([, value]) => value);
+  return new Set([...inAddresses, ...onForm]).size <= 1;
+}
 const pathOf = (path: string) => path.split("?")[0].replace(/\/$/, "");

@@ -22,6 +22,7 @@ export interface SavedLogin {
   username: string;
   role?: "guardian" | "student";
   writeAccess?: boolean;
+  leaveAccess?: boolean;
   children: { number: string; name: string; hidden?: boolean }[];
 }
 
@@ -103,8 +104,10 @@ export function renderLoginPage(opts: LoginPageOptions): string {
       access: "Assistant permissions",
       readOnly: "Read only",
       readWrite: "Read and write",
-      scope: "Read and write lets all MCP apps using this login send messages and replies, manage invitations, report absences and apply for leave for selected children without further confirmation from WilmAI. Choose Read only to revoke access.",
+      scope: "Read and write lets all MCP apps using this login send messages and replies, manage invitations and report absences for selected children without further confirmation from WilmAI. Choose Read only to revoke access.",
       readNote: "Opening a message marks it as read in Wilma.",
+      leave: "Also apply for leave from school",
+      leaveScope: "For leave known in advance, such as a trip. Assistants can then send applications to the school for selected children without further confirmation from WilmAI. Works in Helsinki's Wilma so far.",
       trustReadTitle: "The same information you see",
       trustRead: "WilmAI reads schedules, messages, news and the rest just as you see them in Wilma.",
       sentTo: "Sent only to {host}",
@@ -171,8 +174,10 @@ export function renderLoginPage(opts: LoginPageOptions): string {
       access: "Avustajan oikeudet",
       readOnly: "Vain luku",
       readWrite: "Luku ja kirjoitus",
-      scope: "Kirjoitusoikeudella kaikki tätä tunnusta käyttävät MCP-sovellukset voivat lähettää viestejä ja vastauksia, hallita tapahtumakutsuja, ilmoittaa valittujen lasten poissaoloja ja hakea heille lupaa poissaoloon. WilmAI ei pyydä erillistä vahvistusta. Voit perua oikeuden valitsemalla Vain luku.",
+      scope: "Kirjoitusoikeudella kaikki tätä tunnusta käyttävät MCP-sovellukset voivat lähettää viestejä ja vastauksia, hallita tapahtumakutsuja ja ilmoittaa valittujen lasten poissaoloja. WilmAI ei pyydä erillistä vahvistusta. Voit perua oikeuden valitsemalla Vain luku.",
       readNote: "Viestin avaaminen merkitsee sen luetuksi Wilmassa.",
+      leave: "Myös poissaololuvan hakeminen",
+      leaveScope: "Etukäteen tiedossa olevaa poissaoloa varten, esimerkiksi matkan takia. Avustajat voivat silloin lähettää koululle valittujen lasten hakemuksia ilman WilmAI:n erillistä vahvistusta. Toimii toistaiseksi vain Helsingin Wilmassa.",
       trustReadTitle: "Samat tiedot kuin sinulla",
       trustRead: "WilmAI lukee lukujärjestykset, viestit, tiedotteet ja muut tiedot samoin kuin näet ne Wilmassa.",
       sentTo: "Lähetetään vain osoitteeseen {host}",
@@ -439,17 +444,23 @@ export function renderLoginPage(opts: LoginPageOptions): string {
     }
     if (MANAGE_PERMISSIONS && account.role === "guardian") {
       const field = el("fieldset", { className: "permissions" }, el("legend", { textContent: t.access }));
+      const permit = async (permission) => {
+        field.disabled = true;
+        busy = true; updateGo();
+        await change("/permissions", { id: account.id, ...permission });
+        busy = false; updateGo();
+      };
       for (const allow of [false, true]) {
         const radio = el("input", { type: "radio", name: "access-" + account.id, checked: !!account.writeAccess === allow });
-        radio.onchange = async () => {
-          field.disabled = true;
-          busy = true; updateGo();
-          await change("/permissions", { id: account.id, allow });
-          busy = false; updateGo();
-        };
+        radio.onchange = () => permit({ allow });
         field.append(el("label", { className: "kid" }, radio, el("span", { textContent: allow ? t.readWrite : t.readOnly })));
       }
       field.append(el("p", { className: "help", textContent: t.scope + " " + t.readNote }));
+      if (account.writeAccess) {
+        const leave = el("input", { type: "checkbox", checked: !!account.leaveAccess });
+        leave.onchange = () => permit({ allow: true, leave: leave.checked });
+        field.append(el("label", { className: "kid" }, leave, el("span", { textContent: t.leave })), el("p", { className: "help", textContent: t.leaveScope }));
+      }
       row.append(field);
     }
     if (accounts.length > 1) row.append(removeLink(account));

@@ -23,7 +23,7 @@ import {
   type TenantInfo,
   type WilmaProfile,
 } from "@wilm-ai/wilma-client";
-import { clearConfig, editConfig, getConfigPath, loadConfig, revealSecret, savedStudent, type StoredProfile } from "./config.js";
+import { allowsLeave, clearConfig, editConfig, getConfigPath, loadConfig, mcpAccessOf, revealSecret, savedStudent, type StoredProfile } from "./config.js";
 import {
   WilmaAccess,
   WilmaAiError,
@@ -668,7 +668,7 @@ async function handleLogin(args: string[], out: Output) {
     tenant?: string;
     username?: string;
     passwordStdin?: boolean;
-    mcpAccess?: "read-only" | "read-write";
+    mcpAccess?: "read-only" | "read-write" | "read-write+leave";
     totpSecret?: string;
     browser: boolean;
   } = { browser: true };
@@ -679,7 +679,7 @@ async function handleLogin(args: string[], out: Output) {
     else if (arg === "--password-stdin") flags.passwordStdin = true;
     else if (arg === "--mcp-access") {
       const mode = args[++i];
-      if (mode !== "read-only" && mode !== "read-write") throw new WilmaAiError("invalid_argument", "Use --mcp-access read-only or read-write.");
+      if (mode !== "read-only" && mode !== "read-write" && mode !== "read-write+leave") throw new WilmaAiError("invalid_argument", "Use --mcp-access read-only, read-write or read-write+leave.");
       flags.mcpAccess = mode;
     } else if (arg === "--totp-secret") flags.totpSecret = args[++i];
     else if (arg === "--no-browser") flags.browser = false;
@@ -693,13 +693,13 @@ async function handleLogin(args: string[], out: Output) {
     const students = (stored.students ?? []).map((s) => s.name);
     const secrets = stored.secrets === "keychain" ? "keychain" : "file";
     if (out.json) {
-      out.data({ status: "ok", mcpAccess: stored.mcpWriteGrant ? "read-write" : "read-only", wilma: stored.tenantName ?? stored.tenantUrl, username: stored.username, students, configPath: getConfigPath(), secrets, ...(stored.note ? { note: stored.note } : {}) });
+      out.data({ status: "ok", ...mcpAccessOf(stored), wilma: stored.tenantName ?? stored.tenantUrl, username: stored.username, students, configPath: getConfigPath(), secrets, ...(stored.note ? { note: stored.note } : {}) });
       return;
     }
     console.log(`Logged in to ${stored.tenantName ?? stored.tenantUrl} as ${stored.username}.`);
     if (students.length) console.log(`Children: ${students.join(", ")}`);
     console.log(secrets === "keychain" ? `Saved to ${getConfigPath()}; the password is in the ${keychainKind()}.` : `Saved to ${getConfigPath()}`);
-    if (stored.mcpWriteGrant) console.log("MCP read and write enabled for this login. WilmAI will not ask again for each action.");
+    if (stored.mcpWriteGrant) console.log(`MCP read and write enabled for this login${allowsLeave(stored) ? ", with applications for leave" : ""}. WilmAI will not ask again for each action.`);
     if (stored.note) console.log(stored.note);
   };
 
@@ -720,11 +720,12 @@ async function handleLogin(args: string[], out: Output) {
     const choice = await chooseSecretStore(await loadConfig(), tenant.url, username);
     const { client, students } = await verifyLoginSession({ tenantUrl: tenant.url, username, password, totpSecret });
     // The next commands continue this session: no second login (or code).
-    if (flags.mcpAccess === "read-write" && !students.some(s => s.role === "guardian")) {
+    const mcpWrite = flags.mcpAccess?.startsWith("read-write");
+    if (mcpWrite && !students.some(s => s.role === "guardian")) {
       throw new WilmaAiError("invalid_argument", "MCP write access requires a verified guardian login.");
     }
     const stored = await saveVerifiedLogin({
-      tenantUrl: tenant.url, tenantName: tenant.name, username, password, totpSecret, students, mcpWrite: flags.mcpAccess === "read-write",
+      tenantUrl: tenant.url, tenantName: tenant.name, username, password, totpSecret, students, mcpWrite, mcpLeave: flags.mcpAccess === "read-write+leave",
     }, client, choice);
     report(stored);
     await flushSessions();
@@ -785,7 +786,7 @@ async function handleLogin(args: string[], out: Output) {
       logins: saved.map((stored) => ({
         wilma: stored.tenantName ?? stored.tenantUrl,
         username: stored.username,
-        mcpAccess: stored.mcpWriteGrant ? "read-write" : "read-only",
+        ...mcpAccessOf(stored),
         students: (stored.students ?? []).filter((s) => !stored.hidden?.includes(s.studentNumber)).map((s) => s.name),
       })),
       configPath: getConfigPath(),

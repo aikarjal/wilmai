@@ -76,22 +76,23 @@ Use `wilma_login` or run `wilma login` on your computer. After sign-in, choose o
 
 - **Read only** is the default, including for existing installations. Opening a message still marks it as read.
 - **Read and write** enables all supported writes for selected children. Every MCP app using that saved login can submit changes, including in unattended runs. WilmAI does not ask for confirmation again. Your assistant may have its own approval settings.
+- **Also apply for leave from school** appears under **Read and write**. It lets the same assistants send applications for leave known in advance, such as a trip. It's off until you tick it, also for logins that had **Read and write** before. It works in Helsinki's Wilma so far.
 
 Choose **Read only** on the same page to revoke writes. Changes take effect immediately for new requests. Removing or replacing a login resets the grant. Logging out ends a session and keeps the saved login and its settings. Direct CLI commands have no write operations for school data.
 
 #### Non-interactive setup
 
-For a saved account, pass the access mode when logging in. Omit the flag for read-only access. This example enables **all writes** for this guardian login.
+For a saved account, pass the access mode when logging in. Omit the flag for read-only access. This example enables **all writes except applications for leave** for this guardian login. Use `read-write+leave` to allow those too.
 
 ```sh
 printf '%s' "$PASSWORD" | wilma login --tenant "$SCHOOL_URL" --username "$USERNAME" --password-stdin --mcp-access read-write
 ```
 
-For a server using `WILMA_TENANT`, `WILMA_USERNAME` and `WILMA_PASSWORD` directly, set `WILMAI_MCP_ACCESS=read-write` alongside those credentials. Only that environment login gets the grant. Remove the setting or set it to `read-only` and restart the MCP process to revoke it. An environment login takes precedence over saved accounts. A missing or unrecognised value grants no writes to the environment login.
+For a server using `WILMA_TENANT`, `WILMA_USERNAME` and `WILMA_PASSWORD` directly, set `WILMAI_MCP_ACCESS=read-write` (or `read-write+leave`) alongside those credentials. Only that environment login gets the grant. Remove the setting or set it to `read-only` and restart the MCP process to revoke it. An environment login takes precedence over saved accounts. A missing or unrecognised value grants no writes to the environment login.
 
 #### Tools
 
-`wilma_account` refreshes the available tools and reports `mcpAccess` per login. Reconnect if the assistant caches the list. Pass the exact `writeAccount` as `account` and the child's student number as `student`. WilmAI checks the guardian role and permission for that child again before submission.
+`wilma_account` refreshes the available tools and reports `mcpAccess` per login, and `applyForLeave` for one with write access. Reconnect if the assistant caches the list. Pass the exact `writeAccount` as `account` and the child's student number as `student`. WilmAI checks the guardian role and permission for that child again before submission.
 
 | Tool | Purpose |
 | --- | --- |

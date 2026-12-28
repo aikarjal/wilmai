@@ -3,7 +3,7 @@
 ## Unreleased
 
 - `wilma applications` and `wilma_applications` show applications to the school, such as leave, with its decisions and the forms Wilma offers (`applications.get()` in the client). An application that waits for a decision says so.
-- With **Read and write**, assistants can apply for leave known in advance, such as a trip (`wilma_leave_options`, `wilma_apply_leave`; `prepareLeaveApplication` and `sendLeaveApplication` in the client). It knows Helsinki's form and refuses to fill in any other. An application is confirmed only when Wilma shows it saved with the same days and reason, or lists one more waiting.
+- Assistants can apply for leave known in advance, such as a trip, in Helsinki's Wilma (`wilma_leave_options`, `wilma_apply_leave`; `prepareLeaveApplication` and `sendLeaveApplication` in the client). The guardian allows it separately, under **Read and write** on the login page or with `read-write+leave`; existing **Read and write** logins don't have it. An application is confirmed only when Wilma shows it saved for the same child, with the same days, reason and guardian.
 - Opening an invitation with `wilma_read_message` or `wilma messages <id> --json` now shows the open slot count and each time’s booking or cancellation status. Thanks to @chenhunghan for [#35](https://github.com/aikarjal/wilmai/pull/35).
 
 ## 2.9.0 (2026-12-21)

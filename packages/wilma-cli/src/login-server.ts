@@ -3,7 +3,7 @@ import { randomBytes } from "node:crypto";
 import { spawn } from "node:child_process";
 import { AuthenticationError, LoginBlockedError } from "@wilm-ai/wilma-client";
 import { withProxyScope } from "./cli-proxy.js";
-import { getConfigPath, loadConfig, editConfig, type StoredProfile } from "./config.js";
+import { allowsLeave, getConfigPath, loadConfig, editConfig, setWriteGrant, type StoredProfile } from "./config.js";
 import { roleOf } from "./agent-data.js";
 import { removeLogin, saveVerifiedLogin, setHiddenChildren } from "./access.js";
 import { chooseSecretStore, TotpSecretInvalidError, TotpSecretRequiredError, verifyLoginSession } from "./credentials.js";
@@ -36,6 +36,7 @@ function accountsSummary(profiles: StoredProfile[]): SavedLogin[] {
       url: p.tenantUrl,
       username: p.username,
       ...(p.mcpWriteGrant ? { writeAccess: true } : {}),
+      ...(allowsLeave(p) ? { leaveAccess: true } : {}),
       ...(role ? { role } : {}),
       children: (p.students ?? []).map((s) => ({ number: s.studentNumber, name: s.name, ...(p.hidden?.includes(s.studentNumber) ? { hidden: true } : {}) })),
     };
@@ -158,17 +159,17 @@ export async function startLoginServer(
       if (!opts.managePermissions || !fromOwnPage(req) || req.headers.host !== new URL(origin).host) {
         return sendJson(res, 403, { status: "error", message: "Forbidden" });
       }
-      const body = (await readJson(req)) as { id?: unknown; allow?: unknown };
-      if (typeof body?.id !== "string" || typeof body.allow !== "boolean") {
+      const body = (await readJson(req)) as { id?: unknown; allow?: unknown; leave?: unknown };
+      const { allow, leave = false } = body ?? {};
+      if (typeof body?.id !== "string" || typeof allow !== "boolean" || typeof leave !== "boolean" || (leave && !allow)) {
         return sendJson(res, 400, { status: "error", code: "missing_fields" });
       }
       await editConfig((config) => {
         const profile = config.profiles.find((p) => p.id === body.id);
-        if (!profile || (body.allow && roleOf(profile.students ?? []) !== "guardian")) {
+        if (!profile || (allow && roleOf(profile.students ?? []) !== "guardian")) {
           throw new Error("A saved guardian login is required.");
         }
-        if (body.allow) profile.mcpWriteGrant = newCredentialsStamp();
-        else delete profile.mcpWriteGrant;
+        setWriteGrant(profile, allow ? newCredentialsStamp() : null, leave);
       });
       resetIdle();
       await opts.onPermissionsChanged?.();

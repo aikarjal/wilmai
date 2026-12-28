@@ -162,16 +162,21 @@ export async function sendAbsenceReport(
 // ---------------------------------------------------------------------------
 // Applying for leave known in advance ("Lyhytaikainen poissaolo koulutyöstä")
 
+/** Where applying has worked for real. Another city's Wilma is NotOfferedError, also with the same form. */
+const LEAVE_WILMAS = ["https://helsinki.inschool.fi"];
+
 /**
  * The form for leave known in advance, such as a trip, among Wilma's
  * applications (Hakemukset ja päätökset). Each city makes its own forms. This
- * one is known from Helsinki (December 2026), in English and Finnish; any
- * other is NotOfferedError.
+ * one is Helsinki's (December 2026), in English and Finnish; any other is
+ * NotOfferedError.
  */
 export interface LeaveApplicationForm {
   readonly kind: "leave-application";
   /** The session the form belongs to (WilmaSession.sessionMark); not posted under another. */
-  readonly sessionMark?: number;
+  readonly sessionMark: number;
+  /** The login and the child the form was read for (WilmaSession.owner); not posted with another. */
+  readonly owner: string;
   /** The form's name in the language Wilma answers in. */
   readonly name: string;
   /** Wilma's instructions on the form, if any. */
@@ -206,7 +211,9 @@ export function leaveDaysProblem(from: string, to: string, today: string = finni
 
 export async function prepareLeaveApplication(client: WilmaClient): Promise<LeaveApplicationForm> {
   const session = sessionFor(client);
+  if (!LEAVE_WILMAS.includes(session.origin)) throw new NotOfferedError("WilmAI can apply for leave only in Helsinki's Wilma so far. Apply in Wilma.");
   const list = await client.applications.get();
+  if (list?.unverified) throw new NotOfferedError("Wilma answered with a page that isn't this child's.");
   if (!list) throw new NotOfferedError("This Wilma doesn't show applications and decisions to this account.");
   const links = leaveFormsOf(list.forms);
   if (!links.length) throw new NotOfferedError("Wilma offers no leave form that WilmAI knows for this child. Another one may be there: look in Wilma under Applications and decisions (Hakemukset ja päätökset).");
@@ -216,25 +223,27 @@ export async function prepareLeaveApplication(client: WilmaClient): Promise<Leav
   const read = parseLeaveForm($, url, link);
   if (typeof read === "string") throw new NotOfferedError(`Wilma's leave form isn't built as WilmAI knows it (${read}). Apply in Wilma.`);
   if (!read.guardian) throw new NotOfferedError("Wilma hasn't filled in the guardian's name on the leave form. Apply in Wilma.");
-  return { kind: "leave-application", sessionMark: session.sessionMark, name: link.name, waiting: waitingOn(list, link), link, errorsBefore: pageErrors($), ...read };
+  return { kind: "leave-application", sessionMark: session.sessionMark, owner: session.owner, name: link.name, waiting: waitingOn(list, link), link, errorsBefore: pageErrors($), ...read };
 }
 
 /**
  * Apply for leave (once), for the days from `from` to `to`, both included.
- * Wilma shows its form again after saving, so a form that comes back proves
- * nothing by itself. `confirmedBy` says what did:
- *  - "form": the saved application, with a number of its own and the same
- *    days, reason and guardian;
- *  - "list": one more application on this form that waits for a decision. The
- *    list doesn't show the days or the reason.
+ * Returns only when Wilma shows the saved application: this child's, with a
+ * number of its own and the same days, reason and guardian. Wilma shows its
+ * form again after saving, so a form that comes back proves nothing by itself,
+ * and one more application on the list doesn't either: it can be another
+ * guardian's, and the list shows neither the days nor the reason.
  */
 export async function sendLeaveApplication(
   client: WilmaClient,
   prepared: LeaveApplicationForm,
   input: { from: string; to: string; reason: string; beforeSubmit?: () => Promise<void> }
-): Promise<{ confirmedBy: "form" | "list" }> {
+): Promise<void> {
   const session = sessionFor(client);
   if (prepared.kind !== "leave-application") throw new TypeError("Expected a form from prepareLeaveApplication()");
+  if (prepared.owner !== session.owner || !prepared.form.action.startsWith(session.getPrefixedPath("/forms/"))) {
+    throw new TypeError("This form was read for another child or another login. Prepare it with the same client.");
+  }
   const problem = leaveDaysProblem(input.from, input.to);
   if (problem) throw new TypeError(problem);
   const reason = input.reason.trim().replace(/\r\n?|\n/g, "\r\n"); // as browsers send lines
@@ -250,23 +259,20 @@ export async function sendLeaveApplication(
     [prepared.fields.guardian, prepared.guardian],
   ];
   const fields = withButton(sent.reduce((all, [name, value]) => setField(all, name, value), prepared.form.fields), prepared.form, "savebtn");
-  const before = waitingOn(await client.applications.get(), prepared.link);
 
   if (input.beforeSubmit) await input.beforeSubmit();
   sameSession(session, prepared);
   const resp = await session.submit(prepared.form.action, fields);
   const html = await resp.text();
-  // A status alone doesn't say whether the application was saved; Wilma's own words or its list do.
+  // A status alone doesn't say whether the application was saved; what the page shows does.
   if (resp.ok && /<\/html>/i.test(html)) {
     const $ = cheerio.load(html);
     const errors = pageErrors($);
     const refused = errors !== prepared.errorsBefore ? errors : null;
-    if (!refused && showsSavedLeave($, resp.url, prepared.link, sent)) return { confirmedBy: "form" };
+    if (!refused && showsSavedLeave($, resp.url, prepared.link, sent)) return;
     if (refused && isUnsaved($, resp.url, prepared.link)) throw new WriteRefusedError(`Wilma didn't take the application: ${refused}`);
   }
-  const after = await client.applications.get().then((list) => waitingOn(list, prepared.link), () => null);
-  if (before !== null && after !== null && after > before) return { confirmedBy: "list" };
-  throw new WriteUnconfirmedError("Wilma didn't show whether it took the application. Check Applications and decisions (Hakemukset ja päätökset) in Wilma before applying again.");
+  throw new WriteUnconfirmedError("Wilma didn't show the application saved with these days and this reason. Check Applications and decisions (Hakemukset ja päätökset) in Wilma before applying again.");
 }
 
 /** Wilma gave the form back as a new one, to be filled in again. */

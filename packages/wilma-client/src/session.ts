@@ -147,6 +147,8 @@ const LOGIN_FAIL_RE = /loginFailed/i;
  * re-logs in at most once at a time.
  */
 interface SessionAuth {
+  /** Tells this login apart from every other in the program (not secret, and never sent). */
+  readonly id: number;
   cookieJar: CookieJar;
   transport: WilmaTransport;
   /** Whether an ended session is logged in again by itself (see SessionOptions.relogin). */
@@ -178,6 +180,9 @@ interface SessionAuth {
  */
 export type SessionEvent = "login" | "adopted" | "ended";
 
+/** How many logins this program has made objects for: numbers them (SessionAuth.id). */
+let logins = 0;
+
 export class WilmaSession {
   private baseUrl: string;
   private auth: SessionAuth;
@@ -187,6 +192,7 @@ export class WilmaSession {
   constructor(baseUrl: string, opts?: SessionOptions) {
     this.baseUrl = baseUrl.replace(/\/$/, "");
     this.auth = {
+      id: (logins += 1),
       cookieJar: new CookieJar(),
       transport: opts?.transport ?? getDefaultTransport(),
       reloginAllowed: opts?.relogin ?? true,
@@ -274,6 +280,11 @@ export class WilmaSession {
       return `/${this.urlPrefix}/${path}`;
     }
     return path;
+  }
+
+  /** The login and the student that a form read through this session belongs to. */
+  get owner(): string {
+    return `${this.auth.id}/${this.studentNumber ?? ""}`;
   }
 
   /** Whether a page (its final address, after redirects) is this session's student's: "/!102/…" for student 102. */

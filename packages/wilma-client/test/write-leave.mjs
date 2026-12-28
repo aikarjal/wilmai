@@ -33,8 +33,14 @@ const addRow = (html, ...cells) => html.replace("<tbody>\n", `<tbody>\n<tr>${cel
 const undecided = '<a href="/!101/decisions/students/7001/view/9004"></a>';
 const oneMore = (o = EN) => addRow(o.list, "Kalevan koulu", o.listed, "21.12.2026", undecided, "", "");
 
-/** `answer`: what Wilma answers the form with; `after`: the list from then on. Strings are pages, numbers are HTTP statuses. */
-async function setup({ list = EN.list, form = EN.form, answer = saved(form), after = list } = {}) {
+const HELSINKI = "https://helsinki.inschool.fi";
+const forChild = (html, number) => html.replaceAll("/!101/", `/!${number}/`);
+
+/**
+ * `answer`: what Wilma answers the form with; `after`: the list from then on. Strings are pages, numbers are HTTP
+ * statuses, objects are redirects. Child 102 has the same list and form, under its own addresses.
+ */
+async function setup({ list = EN.list, form = EN.form, answer = typeof form === "string" ? saved(form) : 500, after = list, baseUrl = HELSINKI } = {}) {
   const state = { posts: [], alive: true, logins: 0 };
   const reply = (status, body = "", headers = {}, setCookies = []) => ({ status, headers: new Headers({ "content-type": "text/html; charset=utf-8", ...headers }), setCookies, body });
   const show = (page) => {
@@ -55,9 +61,12 @@ async function setup({ list = EN.list, form = EN.form, answer = saved(form), aft
     }
     if (url.pathname === "/!101/decisions") return show(state.posts.length ? after : list);
     if (url.pathname.startsWith("/!101/forms/")) return show(form);
+    if (url.pathname === "/!103/forms") return show(state.posts.length ? saved(EN.form) : EN.form);
+    if (url.pathname === "/!102/decisions") return show(forChild(EN.list, 102));
+    if (url.pathname.startsWith("/!102/forms/")) return show(forChild(EN.form, 102));
     return reply(url.pathname === "/" || url.pathname === "/!101/" ? 200 : 404, "<html></html>");
   };
-  const account = await WilmaClient.login({ baseUrl: "https://fake.inschool.fi", username: "parent", password: "right" }, undefined, { transport, relogin: false });
+  const account = await WilmaClient.login({ baseUrl, username: "parent", password: "right" }, undefined, { transport, relogin: false });
   return { state, account, child: account.forStudent("101") };
 }
 const apply = async (options, input = LEAVE) => {
@@ -81,7 +90,7 @@ const apply = async (options, input = LEAVE) => {
   assert.equal(form.waiting, 1);
   assert.equal(form.maxReasonLength, 20000);
   assert.ok(!form.guidance.includes("2018"), "nothing about the child");
-  assert.deepEqual(await sendLeaveApplication(child, form, LEAVE), { confirmedBy: "form" });
+  await sendLeaveApplication(child, form, LEAVE);
   assert.equal(state.posts.length, 1);
   assert.equal(state.posts[0].path, "/!101/forms/41/new");
   assert.deepEqual([...new URLSearchParams(state.posts[0].body)], [
@@ -91,14 +100,14 @@ const apply = async (options, input = LEAVE) => {
   await assert.rejects(prepareLeaveApplication(account), TypeError, "per child");
 }
 
-// 2. Proof: the saved form with the same days and reason, or one more waiting application on the list.
+// 2. Proof: the saved form, with a number of its own and the same days, reason and guardian.
 {
-  assert.deepEqual((await apply({ list: FI.list, form: FI.form })).result, { confirmedBy: "form" });
   const short = saved(EN.form, { from: finnish(from).replace(/\b0/g, ""), to: finnish(to).replace(/\b0/g, "") });
-  assert.deepEqual((await apply({ answer: short })).result, { confirmedBy: "form" }, "days without zeros");
-  assert.deepEqual((await apply({ answer: EN.form, after: oneMore() })).result, { confirmedBy: "list" });
-  assert.deepEqual((await apply({ list: FI.list, form: FI.form, answer: FI.form, after: oneMore(FI) })).result, { confirmedBy: "list" });
-  assert.deepEqual((await apply({ answer: { location: "/!101/decisions" }, after: oneMore() })).result, { confirmedBy: "list" });
+  for (const [what, options] of [["in Finnish", { list: FI.list, form: FI.form }], ["days without zeros", { answer: short }]]) {
+    const { state, error } = await apply(options);
+    assert.equal(error, undefined, what);
+    assert.equal(state.posts.length, 1, what);
+  }
 }
 
 // 3. Anything else isn't known: it says so, and nothing is sent twice.
@@ -121,11 +130,16 @@ for (const [what, options] of Object.entries({
   "HTTP 400": { answer: 400 },
   "HTTP 403 while the session lives": { answer: 403 },
   "HTTP 500": { answer: 500 },
-  "the list can't be read afterwards": { answer: EN.form, after: 500 },
-  "the list has a row that isn't understood": { answer: EN.form, after: addRow(oneMore(), "x") },
-  "the list wasn't understood before": { list: addRow(EN.list, "x"), answer: EN.form, after: oneMore() },
-  "the new row is another form's": { answer: EN.form, after: addRow(EN.list, "Kalevan koulu", "Application for after-school activities", "21.12.2026", undecided, "", "") },
-  "the new row is a decision": { answer: EN.form, after: addRow(EN.list, "Kalevan koulu", EN.listed, "21.12.2026", "Rejected", "21.12.2026", "") },
+  "another school's form": { answer: saved(EN.form).replace('name="sid" value="5"', 'name="sid" value="6"') },
+  "the saved form, on another child's page": { answer: { location: "/!103/forms" } },
+  "a redirect to a sibling's page": { answer: { location: "/!102/decisions" } },
+  // One more waiting application can be the other guardian's, and the list shows neither its days nor its reason.
+  "one more on the list, the form back empty": { answer: EN.form, after: oneMore() },
+  "one more on the list, in Finnish": { list: FI.list, form: FI.form, answer: FI.form, after: oneMore(FI) },
+  "one more on the list, after a redirect to it": { answer: { location: "/!101/decisions" }, after: oneMore() },
+  "one more on the list, another first day": { answer: saved(EN.form, { from: finnish(inDays(29)) }), after: oneMore() },
+  "one more on the list, another guardian": { answer: saved(EN.form).replace(/value="Liisa Virtanen"/g, 'value="Pekka Virtanen"'), after: oneMore() },
+  "one more on the list, HTTP 500": { answer: 500, after: oneMore() },
 })) {
   const { state, error } = await apply(options);
   assert.ok(error instanceof WriteUnconfirmedError, `${what}: ${error}`);
@@ -162,6 +176,12 @@ for (const [what, options, why] of [
   ["no save button", { form: EN.form.replace('name="savebtn"', 'name="draftbtn"') }, /no save button/],
   ["no guardian", { form: EN.form.replace(/value="Liisa Virtanen"/g, 'value=""') }, /guardian's name/],
   ["another page", { form: "<html><h1>Etusivu</h1></html>" }, /isn't on its page/],
+  ["another school's number on the form", { form: EN.form.replace('name="sid" value="5"', 'name="sid" value="6"') }, /another school/],
+  ["another school's number where it posts", { form: EN.form.replace('/forms/41/new"', '/forms/41/new?sid=6"') }, /another school/],
+  ["a redirect to a sibling's form", { form: { location: "/!102/forms/41/new?sid=5" } }, /another child/],
+  ["a sibling's page that posts for this child", { form: { location: "/!103/forms" } }, /another child/],
+  ["a list that leads to a sibling's", { list: { location: "/!102/decisions" } }, /isn't this child's/],
+  ["another city's Wilma", { baseUrl: "https://espoo.inschool.fi" }, /only in Helsinki's Wilma/],
 ]) {
   const { child, state } = await setup(options);
   await assert.rejects(prepareLeaveApplication(child), (error) => error instanceof NotOfferedError && why.test(error.message), what);
@@ -173,7 +193,25 @@ for (const [what, options, why] of [
   assert.equal((await prepareLeaveApplication(child)).waiting, null, "it isn't known which form a row is on");
 }
 
-// 6. Days and reasons that can't be right, a veto, and a session that ended: nothing is sent.
+// 6. A form is sent only for the child and with the login it was read for: nothing is posted, and the caller isn't asked.
+{
+  const { state, account, child } = await setup();
+  const form = await prepareLeaveApplication(child);
+  const other = await setup(); // another login, to the same Wilma and for the same child
+  const beforeSubmit = async () => assert.fail("asked before the form was checked");
+  for (const [what, client, prepared] of [
+    ["a sibling", account.forStudent("102"), form],
+    ["another login", other.child, form],
+    ["a form changed to post for a sibling", child, { ...form, form: { ...form.form, action: "/!102/forms/41/new" } }],
+  ]) {
+    await assert.rejects(sendLeaveApplication(client, prepared, { ...LEAVE, beforeSubmit }), TypeError, what);
+  }
+  assert.equal(state.posts.length + other.state.posts.length, 0);
+  const sibling = await prepareLeaveApplication(account.forStudent("102"));
+  assert.equal(sibling.form.action, "/!102/forms/41/new", "each child has a form of its own");
+}
+
+// 7. Days and reasons that can't be right, a veto, and a session that ended: nothing is sent.
 {
   assert.equal(leaveDaysProblem("2027-03-01", "2027-03-01", "2027-03-01"), null, "one day, today");
   assert.equal(leaveDaysProblem("2027-03-01", "2027-03-31", "2027-01-01"), null, "31 days");
