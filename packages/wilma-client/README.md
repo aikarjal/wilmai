@@ -89,7 +89,7 @@ JSON wherever Wilma has it: the account's roles, the front page (overview), mess
 
 ### Applications and decisions
 
-`applications.get()` reads Wilma's list (`/decisions`) as seen in Helsinki in December 2026, in English and Finnish. An application the school hasn't decided on has `waiting: true`. The list isn't guessed at: when it, or a row of it, is built in another way, `complete` is `false`, and there may be applications that aren't in the result. That includes a Wilma in Swedish, whose headings nobody has reported yet. The forms Wilma offers, and their numbers, depend on the language it answers in.
+`applications.get()` reads Wilma's list (`/decisions`) as seen in Helsinki in December 2026, in English and Finnish. An application the school hasn't decided on has `waiting: true`. The list isn't guessed at: when it, or a row of it, is built in another way, `complete` is `false`, and there may be applications that aren't in the result. That includes a Wilma in Swedish, whose headings nobody has reported yet. If Wilma redirects to a page that isn't this child's, no applications or forms are returned, and `unverified` is `true`. The forms Wilma offers, and their numbers, depend on the language it answers in.
 
 ### Safety
 

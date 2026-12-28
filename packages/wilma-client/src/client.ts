@@ -537,12 +537,15 @@ export class WilmaClient {
     /**
      * Applications and decisions (Hakemukset ja päätökset), e.g. leave from
      * school, and the application forms Wilma offers. Null when this Wilma
-     * doesn't show them to this account (HTTP 403 or 404).
+     * doesn't show them to this account (HTTP 403 or 404). When Wilma leads
+     * to another child's page, nothing on it is returned: see `unverified`.
      */
     get: async (): Promise<SchoolApplications | null> => {
       try {
         const resp = await this.session.get("/decisions");
-        return parseApplicationsHtml(await resp.text(), resp.url);
+        const html = await resp.text();
+        if (!this.session.isOwnPage(resp.url)) return { applications: [], forms: [], complete: false, unverified: true };
+        return parseApplicationsHtml(html, resp.url);
       } catch (err) {
         if (err instanceof APIError && (err.status === 403 || err.status === 404)) return null;
         throw err;
