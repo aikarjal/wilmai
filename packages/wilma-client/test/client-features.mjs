@@ -51,11 +51,12 @@ const server = createServer((req, res) => {
   if (path === "/!2/decisions") return send(403, "text/html", "Forbidden");
   if (path === "/!3/decisions") return send(500, "text/html", "");
   // Redirects: to a sibling, to a child whose number only begins the same, to no child, and within the same child.
-  const moved = { "/!4/decisions": "/!1/decisions", "/!10/decisions": "/!1/decisions", "/!5/decisions": "/decisions", "/!6/decisions": "/!6/decisions/list" }[path];
+  const moved = { "/!4/decisions": "/!1/decisions", "/!9/decisions": "/!90/decisions", "/!5/decisions": "/decisions", "/!6/decisions": "/!6/decisions/list" }[path];
   if (moved) {
     res.writeHead(302, { Location: base + moved });
     return res.end();
   }
+  if (path === "/!90/decisions") return send(200, "text/html", synthetic("applications-en.html").replaceAll("/!101/", "/!90/"));
   if (path === "/decisions") return send(200, "text/html", synthetic("applications-en.html"));
   if (path === "/!6/decisions/list") return send(200, "text/html", synthetic("applications-en.html").replaceAll("/!101/", "/!6/"));
   if (path === "/!1/news") return send(200, "text/html", fixture("news-list.html"));
@@ -129,7 +130,7 @@ try {
   await assert.rejects(client.forStudent("3").applications.get(), /500/);
   // A redirect must not put one child's list and forms under another child's name.
   const notThisChild = { applications: [], forms: [], complete: false, unverified: true };
-  for (const [number, why] of [["4", "a sibling's page"], ["10", "a number that begins the same"], ["5", "a page without a child"]]) {
+  for (const [number, why] of [["4", "a sibling's page"], ["9", "a number that begins the same"], ["5", "a page without a child"]]) {
     assert.deepEqual(await client.forStudent(number).applications.get(), notThisChild, why);
   }
   const redirected = await client.forStudent("6").applications.get();
