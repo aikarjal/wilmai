@@ -266,6 +266,8 @@ async function runDataCommand(parsed: ParsedCommand, out: Output) {
     case "printouts":
       if (action === "download") return printDownload(await access.printout({ id: args[0], student }), flags.output, out);
       return out.data(await access.printouts({ student }));
+    case "applications":
+      return out.data(await access.applications({ student }));
     case "students":
       return out.data({ students: await access.studentList() });
     default:

@@ -5,6 +5,7 @@
  * setDefaultTransport). The main entry point is this plus Node's defaults.
  */
 export type {
+  ApplicationForm,
   Exam,
   ExamGrade,
   GradebookEntry,
@@ -28,6 +29,8 @@ export type {
   PastExam,
   Printout,
   ScheduleLesson,
+  SchoolApplication,
+  SchoolApplications,
   TenantDiscoveryResponse,
   TenantInfo,
   UpcomingExam,

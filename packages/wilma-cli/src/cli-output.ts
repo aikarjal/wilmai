@@ -10,6 +10,7 @@ import type {
   PastExam,
   Printout,
   ScheduleLesson,
+  SchoolApplication,
   UpcomingExam,
 } from "@wilm-ai/wilma-client";
 import type { StudentRef } from "./agent-data.js";
@@ -103,6 +104,13 @@ export function messageLine(
   // An invitation's answer in Wilma's own word ("Applied 29.05.2026 13:00").
   const answer = msg.invitationStatus ? ` [${compactText([msg.invitationStatus, msg.invitationInfo].filter(Boolean).join(" "))}]` : "";
   return `${finnishDay(msg.sentAt)} ${compactText(msg.subject)}${sender}${msg.unread ? " [new]" : ""}${replies}${answer} (id ${msg.wilmaId})`;
+}
+
+function applicationLine(a: SchoolApplication): string {
+  const decision = a.waiting ? "waiting for a decision" : a.decision ? compactText(a.decision) : "no decision shown";
+  const about = [a.decided, a.valid ? `valid ${a.valid}` : null].filter(Boolean).join(", ");
+  const other = Object.entries(a.other ?? {}).map(([heading, text]) => `, ${heading}: ${text}`).join("");
+  return `${[a.applied, a.form].filter(Boolean).join("  ") || "Without an application"} — ${decision}${about ? ` (${about})` : ""}${other}`;
 }
 
 function lessonNoteLine(note: LessonNote, withDate: boolean): string {
@@ -263,6 +271,17 @@ export function formatText(command: string, action: string | null, result: any):
       return perStudent(result, "printouts", (items: Printout[]) =>
         items.length ? [...items.map((p) => `  ${compactText(p.title)} (id ${p.id})`)] : ["  No printouts."]
       );
+    case "applications":
+      return perStudent(result, "applications", (items: SchoolApplication[], _student, entry) => {
+        if ((entry.unavailable as string[] | undefined)?.includes("applications")) return ["  This Wilma doesn't show applications and decisions to this account."];
+        if (entry.unverified) return ["  Wilma's answer wasn't this child's page, so it isn't shown: look in Wilma (Hakemukset ja päätökset)."];
+        const forms = entry.forms as string[];
+        return [
+          ...items.map((a) => `  ${applicationLine(a)}`),
+          ...(entry.complete ? (items.length ? [] : ["  No applications or decisions."]) : ["  Part of the page wasn't understood: look in Wilma (Hakemukset ja päätökset) for the rest."]),
+          ...(forms.length ? ["  Forms offered:", ...forms.map((name) => `    ${name}`)] : []),
+        ];
+      });
     case "students":
       return (result.students as (StudentRef & { role?: string })[])
         .map((s) => `${s.studentNumber}  ${s.name}${s.wilma ? `  (${s.wilma})` : ""}${s.role === "student" ? "  [own login]" : ""}`)

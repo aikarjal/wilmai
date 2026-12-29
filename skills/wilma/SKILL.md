@@ -60,6 +60,7 @@ Both cover **every child by default**; pass `student` / `--student <number|name>
 | `wilma_list_news` / `wilma_read_news` | `wilma news` / `wilma news <id>` |
 | `wilma_get_news_attachment` | `wilma news <id> download <resource>` |
 | `wilma_list_printouts` / `wilma_get_printout` | `wilma printouts` / `wilma printouts <id>` |
+| `wilma_applications` | `wilma applications` |
 | `wilma_account` | `wilma students`, `wilma accounts` |
 | `wilma_find_school` | `wilma find-school <city>` |
 | — | `wilma home` (WilmAI Home, the desktop app: where to download it) |
@@ -169,6 +170,12 @@ wilma printouts
 wilma printouts <id> --output <directory>
 ```
 PDF documents the school offers, such as report cards or absence reports (it varies by school).
+
+### Applications and decisions
+```bash
+wilma applications
+```
+Applications to the school, such as leave from school, with its decisions (Hakemukset ja päätökset), in wilma-cli versions that list the command in `wilma --help`. `waiting: true` means the school hasn't decided yet; `decision` is in the school's words, and `valid` says when it applies. A row without a `form` is a decision the school made without an application. `forms` lists the application forms Wilma offers (often more of them when Wilma is in Finnish); applying is done in Wilma. With `complete: false`, `applications` in `unavailable`, or `unverified: true` (Wilma answered with a page that isn't this child's), don't say that there are none: ask the user to look in Wilma.
 
 ### Bulletin attachments
 

@@ -276,6 +276,11 @@ export class WilmaSession {
     return path;
   }
 
+  /** Whether a page (its final address, after redirects) is this session's student's: "/!102/…" for student 102. */
+  isOwnPage(url: string): boolean {
+    return !this.urlPrefix || new URL(url).pathname.split("/")[1] === this.urlPrefix;
+  }
+
   async login(username: string, password: string): Promise<void> {
     if (this.auth.phase === "active") {
       return;

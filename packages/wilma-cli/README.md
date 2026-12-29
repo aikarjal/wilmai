@@ -46,6 +46,7 @@ wilma news 73291 download 1   # a file linked from it
 wilma grades                  # recent exam grades
 wilma gradebook               # course and report-card grades
 wilma printouts               # PDFs such as report cards; `wilma printouts <id>` saves one
+wilma applications            # applications such as leave from school, with the school's decisions
 wilma students
 wilma help <command>          # usage, examples and the JSON shape
 ```

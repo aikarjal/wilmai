@@ -1,13 +1,14 @@
 // Client methods against a mock Wilma that serves the anonymised real pages:
 // the timetable API (and the page fallback), message threads as JSON (and the
-// page fallback), lesson notes for a period and their summary, the gradebook
-// and printouts.
+// page fallback), lesson notes for a period and their summary, the gradebook,
+// printouts, and applications and decisions (a made-up page).
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
 import { readFileSync } from "node:fs";
 import { WilmaClient } from "../dist/index.js";
 
 const fixture = (name) => readFileSync(new URL(`./fixtures/real/${name}`, import.meta.url), "utf8");
+const synthetic = (name) => readFileSync(new URL(`./fixtures/synthetic/${name}`, import.meta.url), "utf8");
 const PDF = Buffer.from("%PDF-1.4\n% test printout\n");
 const requests = [];
 
@@ -46,6 +47,18 @@ const server = createServer((req, res) => {
     res.writeHead(200, { "Content-Type": "application/pdf", "Content-Length": PDF.length });
     return res.end(PDF);
   }
+  if (path === "/!1/decisions") return send(200, "text/html", synthetic("applications-en.html").replaceAll("/!101/", "/!1/"));
+  if (path === "/!2/decisions") return send(403, "text/html", "Forbidden");
+  if (path === "/!3/decisions") return send(500, "text/html", "");
+  // Redirects: to a sibling, to a child whose number only begins the same, to no child, and within the same child.
+  const moved = { "/!4/decisions": "/!1/decisions", "/!9/decisions": "/!90/decisions", "/!5/decisions": "/decisions", "/!6/decisions": "/!6/decisions/list" }[path];
+  if (moved) {
+    res.writeHead(302, { Location: base + moved });
+    return res.end();
+  }
+  if (path === "/!90/decisions") return send(200, "text/html", synthetic("applications-en.html").replaceAll("/!101/", "/!90/"));
+  if (path === "/decisions") return send(200, "text/html", synthetic("applications-en.html"));
+  if (path === "/!6/decisions/list") return send(200, "text/html", synthetic("applications-en.html").replaceAll("/!101/", "/!6/"));
   if (path === "/!1/news") return send(200, "text/html", fixture("news-list.html"));
   // A Wilma that doesn't show a guardian its bulletins (Helsinki's answers 403), with the session alive.
   if (path === "/!2/news") return send(403, "text/html", "Forbidden");
@@ -108,6 +121,20 @@ try {
   assert.equal(response.headers.get("content-type"), "application/pdf");
   assert.deepEqual(Buffer.from(await response.arrayBuffer()), PDF);
   await assert.rejects(kid.printouts.fetch("999"), /not found/);
+
+  // Applications and decisions; null (not "none") when this Wilma doesn't show them.
+  const applications = await kid.applications.get();
+  assert.deepEqual(applications.applications.map((a) => a.waiting), [true, false, false]);
+  assert.equal(applications.forms[1].path, "/!1/forms/41/new?sid=5");
+  assert.equal(await older.applications.get(), null);
+  await assert.rejects(client.forStudent("3").applications.get(), /500/);
+  // A redirect must not put one child's list and forms under another child's name.
+  const notThisChild = { applications: [], forms: [], complete: false, unverified: true };
+  for (const [number, why] of [["4", "a sibling's page"], ["9", "a number that begins the same"], ["5", "a page without a child"]]) {
+    assert.deepEqual(await client.forStudent(number).applications.get(), notThisChild, why);
+  }
+  const redirected = await client.forStudent("6").applications.get();
+  assert.deepEqual([redirected.applications.length, redirected.forms[1].path, redirected.complete, "unverified" in redirected], [applications.applications.length, "/!6/forms/41/new?sid=5", true, false], "a redirect within the same child");
 
   // Exams: the front page's list, with times from the calendar when it can be read.
   const exams = await kid.exams.upcoming();
