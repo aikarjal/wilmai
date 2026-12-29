@@ -43,6 +43,7 @@ import { startLoginServer } from "../dist/login-server.js";
   assert.equal(other.slots[0].selectedByOther, "Another guardian");
 }
 
+const day = n => new Date(Date.now() + n * 86_400_000).toISOString().slice(0, 10);
 const temp = await mkdtemp(join(tmpdir(), "wilmai-writes-"));
 const config = join(temp, "config.json");
 const browser = join(temp, "browser");
@@ -261,10 +262,32 @@ try {
     assert.equal(state.last.type, "83");
     assert.equal(state.last.text, report.text);
     assert.deepEqual(state.posts.slice(5), ["/messages/compose", "/messages/compose", "/messages/collatedreply/46", "/attendance/savereport"]);
+
+    // Applying for leave is allowed separately: read and write alone, as given before it existed, doesn't cover it.
+    const leave = { from: day(30), to: day(31), reason: "Family trip" };
+    const lists = async (client, tool) => (await client.listTools()).tools.some(t => t.name === tool);
+    const may = async () => JSON.parse(text(await call("wilma_account"))).wilmas[0].applyForLeave;
+    assert.deepEqual([await lists(client, "wilma_apply_leave"), await may()], [false, false]);
+    await denied("wilma_apply_leave", leave);
+    assert.equal((await api("permissions", { id, allow: false, leave: true })).status, "error");
+    assert.equal((await api("permissions", { id, allow: true, leave: "yes" })).status, "error");
+    assert.equal((await api("permissions", { id, allow: true, leave: true })).accounts[0].leaveAccess, true);
+    assert.deepEqual([await lists(client, "wilma_apply_leave"), await lists(client, "wilma_leave_options"), await may()], [true, true, true]);
+    assert.match(text(await call("wilma_leave_options", { account, student: "123" })), /only in Helsinki's Wilma/);
+    await denied("wilma_apply_leave", leave);
+    assert.equal((await grant(true)).accounts[0].leaveAccess, undefined, "unticked again");
+    assert.deepEqual([await lists(client, "wilma_apply_leave"), await lists(client, "wilma_report_absence"), await may()], [false, true, false]);
+    assert.match(text(await second.callTool({ name: "wilma_apply_leave", arguments: { account, student: "123", ...leave } })), /doesn't cover applications for leave|disabled/);
+    // A version that doesn't know the leave permission revokes and grants again: only the write grant is new.
+    await api("permissions", { id, allow: true, leave: true });
+    const edited = JSON.parse(await readFile(config, "utf8"));
+    edited.profiles[0].mcpWriteGrant = "0123456789abcdef";
+    await writeFile(config, JSON.stringify(edited));
+    assert.equal(await may(), false);
     await assert.rejects(readFile(browser), "no per-action browser prompts");
     await grant(false);
     assert.equal(await find(client), undefined);
-    for (const [tool, args] of [[name, apply], ["wilma_send_message", message], ["wilma_report_absence", report], ["wilma_reply_message", { ...reply, id: 45 }]]) {
+    for (const [tool, args] of [[name, apply], ["wilma_send_message", message], ["wilma_report_absence", report], ["wilma_reply_message", { ...reply, id: 45 }], ["wilma_apply_leave", leave]]) {
       assert.equal((await second.callTool({ name: tool, arguments: { account, student: "123", ...args } })).isError, true, "stale tool list cannot bypass revocation");
     }
     await grant(true);
@@ -309,6 +332,15 @@ try {
   await noninteractive("read-only");
   assert.equal((await saved.callTool({ name: "wilma_report_absence", arguments: args })).isError, true);
   assert.equal(await find(await connect({ WILMAI_CONFIG_PATH: env.WILMAI_CONFIG_PATH, WILMAI_MCP_ACCESS: "read-write" })), undefined);
+  // Applying for leave has an access mode of its own.
+  const appliesForLeave = async client => (await client.listTools()).tools.some(t => t.name === "wilma_apply_leave");
+  assert.equal(await appliesForLeave(automatic), false);
+  assert.equal(await appliesForLeave(await connect({ ...env, WILMAI_MCP_ACCESS: "read-write+leave" })), true);
+  for (const [mode, allowed] of [["read-write", false], ["read-write+leave", true]]) {
+    const { mcpAccess, applyForLeave } = JSON.parse((await noninteractive(mode)).stdout);
+    assert.deepEqual([mcpAccess, applyForLeave], ["read-write", allowed]);
+    assert.equal(await appliesForLeave(await connect({ WILMAI_NO_BROWSER: "1", WILMAI_CONFIG_PATH: env.WILMAI_CONFIG_PATH })), allowed);
+  }
   console.log("mcp-writes: all assertions passed");
 } finally {
   for (const client of clients) await client.close();

@@ -76,22 +76,23 @@ Use `wilma_login` or run `wilma login` on your computer. After sign-in, choose o
 
 - **Read only** is the default, including for existing installations. Opening a message still marks it as read.
 - **Read and write** enables all supported writes for selected children. Every MCP app using that saved login can submit changes, including in unattended runs. WilmAI does not ask for confirmation again. Your assistant may have its own approval settings.
+- **Also apply for leave from school** appears under **Read and write**. It lets the same assistants send applications for leave known in advance, such as a trip. It's off until you tick it, also for logins that had **Read and write** before. It works in Helsinki's Wilma so far.
 
 Choose **Read only** on the same page to revoke writes. Changes take effect immediately for new requests. Removing or replacing a login resets the grant. Logging out ends a session and keeps the saved login and its settings. Direct CLI commands have no write operations for school data.
 
 #### Non-interactive setup
 
-For a saved account, pass the access mode when logging in. Omit the flag for read-only access. This example enables **all writes** for this guardian login.
+For a saved account, pass the access mode when logging in. Omit the flag for read-only access. This example enables **all writes except applications for leave** for this guardian login. Use `read-write+leave` to allow those too.
 
 ```sh
 printf '%s' "$PASSWORD" | wilma login --tenant "$SCHOOL_URL" --username "$USERNAME" --password-stdin --mcp-access read-write
 ```
 
-For a server using `WILMA_TENANT`, `WILMA_USERNAME` and `WILMA_PASSWORD` directly, set `WILMAI_MCP_ACCESS=read-write` alongside those credentials. Only that environment login gets the grant. Remove the setting or set it to `read-only` and restart the MCP process to revoke it. An environment login takes precedence over saved accounts. A missing or unrecognised value grants no writes to the environment login.
+For a server using `WILMA_TENANT`, `WILMA_USERNAME` and `WILMA_PASSWORD` directly, set `WILMAI_MCP_ACCESS=read-write` (or `read-write+leave`) alongside those credentials. Only that environment login gets the grant. Remove the setting or set it to `read-only` and restart the MCP process to revoke it. An environment login takes precedence over saved accounts. A missing or unrecognised value grants no writes to the environment login.
 
 #### Tools
 
-`wilma_account` refreshes the available tools and reports `mcpAccess` per login. Reconnect if the assistant caches the list. Pass the exact `writeAccount` as `account` and the child's student number as `student`. WilmAI checks the guardian role and permission for that child again before submission.
+`wilma_account` refreshes the available tools and reports `mcpAccess` per login, and `applyForLeave` for one with write access. Reconnect if the assistant caches the list. Pass the exact `writeAccount` as `account` and the child's student number as `student`. WilmAI checks the guardian role and permission for that child again before submission.
 
 | Tool | Purpose |
 | --- | --- |
@@ -100,6 +101,8 @@ For a server using `WILMA_TENANT`, `WILMA_USERNAME` and `WILMA_PASSWORD` directl
 | `wilma_reply_message` | Reply in `private` or `discussion` mode. Discussion replies go to everyone on the thread. A mismatched mode stops the send. |
 | `wilma_absence_options` | Check the day Wilma accepts, the reasons the school offers and whether it accepts details. |
 | `wilma_report_absence` | Report the exact date and reason value from those options, with optional text. |
+| `wilma_leave_options` | With leave allowed: the school's instructions, the guardian named as the applicant and how many applications already wait. |
+| `wilma_apply_leave` | With leave allowed: apply for leave from the first to the last day, with a reason. The school decides. |
 | `wilma_answer_invitation` | Sign up for one person, cancel, decline or undo a decline. For a booking, cancellation or decline that cancels a booking, copy the slot’s `id` and full `start` timestamp from `wilma_read_message` into `slotId` and `expectedStart`. |
 
 For an invitation, `wilma_read_message` and `wilma messages <id> --json` include the number of open slots in `message.invitation.open`. Each slot keeps its times, deadlines, capacity and original Wilma fields. Its `state` tells you what the family can do now, even with read-only access. Opening the message marks it read.

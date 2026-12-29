@@ -147,6 +147,8 @@ const LOGIN_FAIL_RE = /loginFailed/i;
  * re-logs in at most once at a time.
  */
 interface SessionAuth {
+  /** Tells this login apart from every other in the program (not secret, and never sent). */
+  readonly id: number;
   cookieJar: CookieJar;
   transport: WilmaTransport;
   /** Whether an ended session is logged in again by itself (see SessionOptions.relogin). */
@@ -178,6 +180,9 @@ interface SessionAuth {
  */
 export type SessionEvent = "login" | "adopted" | "ended";
 
+/** How many logins this program has made objects for: numbers them (SessionAuth.id). */
+let logins = 0;
+
 export class WilmaSession {
   private baseUrl: string;
   private auth: SessionAuth;
@@ -187,6 +192,7 @@ export class WilmaSession {
   constructor(baseUrl: string, opts?: SessionOptions) {
     this.baseUrl = baseUrl.replace(/\/$/, "");
     this.auth = {
+      id: (logins += 1),
       cookieJar: new CookieJar(),
       transport: opts?.transport ?? getDefaultTransport(),
       reloginAllowed: opts?.relogin ?? true,
@@ -274,6 +280,11 @@ export class WilmaSession {
       return `/${this.urlPrefix}/${path}`;
     }
     return path;
+  }
+
+  /** The login and the student that a form read through this session belongs to. */
+  get owner(): string {
+    return `${this.auth.id}/${this.studentNumber ?? ""}`;
   }
 
   /** Whether a page (its final address, after redirects) is this session's student's: "/!102/…" for student 102. */
@@ -757,24 +768,33 @@ export class WilmaSession {
    * log in again and retry when the session has ended — after a new login
    * the form's key is stale, and a write must not be sent twice — it fails
    * with SessionEndedError instead (nothing was sent; prepare the form
-   * again). Redirects within Wilma are followed; the answer is returned for
-   * the caller to check.
+   * again). Redirects within Wilma are followed as a GET, and the answer is
+   * returned for the caller to check. One that asks for the form to be posted
+   * again (307, 308) isn't followed. Once Wilma has answered the form with a
+   * redirect it may have taken it: what goes wrong after that is an APIError,
+   * never "nothing was sent". `mark`: the sessionMark the form belongs to.
    */
   async submit(
     path: string,
     form: URLSearchParams | Record<string, string> | [string, string][],
-    opts: { headers?: Record<string, string> } = {}
+    opts: { headers?: Record<string, string>; mark?: number } = {}
   ): Promise<Response> {
     const auth = this.auth;
     if (typeof auth.phase === "object") throw auth.phase.error;
     if (auth.relogin) await auth.relogin.catch(() => {});
     if (auth.phase !== "active") throw new SessionEndedError("Not logged in to Wilma; nothing was sent");
+    if (opts.mark !== undefined && opts.mark !== auth.generation) {
+      throw new SessionEndedError("The Wilma session changed after the form was prepared; nothing was sent. Prepare it again.");
+    }
     const prefixedPath = this.getPrefixedPath(path);
     const body = (form instanceof URLSearchParams ? form : new URLSearchParams(form as Record<string, string>)).toString();
     const generation = auth.generation;
+    let answered = false;
     const resp = await this.rawRequest(prefixedPath, {
       method: "POST",
       body,
+      once: true,
+      onRedirect: () => (answered = true),
       headers: { ...opts.headers, "Content-Type": "application/x-www-form-urlencoded; charset=UTF-8" },
       stopAtLogin: true,
     });
@@ -789,12 +809,13 @@ export class WilmaSession {
         auth.phase = "expired";
         auth.onEvent?.("ended");
       }
+      if (answered) throw new APIError("Wilma ended the session after it got the form; it may have gone through", resp.status);
       // The form belonged to the ended session. Preparing again (a read) continues another program's session, or logs in when allowed.
       throw new SessionEndedError("Wilma ended the session; nothing was sent. Prepare it again.");
     }
     if (resp.status >= 300 && resp.status < 400) {
       await resp.body?.cancel();
-      throw new APIError(`Wilma redirected to another site at ${redactPath(prefixedPath)}`, resp.status);
+      throw new APIError(`Wilma answered the form at ${redactPath(prefixedPath)} with a redirect that isn't followed`, resp.status);
     }
     return resp;
   }
@@ -837,7 +858,7 @@ export class WilmaSession {
    */
   private async rawRequest(
     path: string,
-    init?: RequestInit & { stopAtLogin?: boolean },
+    init?: RequestInit & { stopAtLogin?: boolean; /** Never send the body again: a 307 or 308 is returned. */ once?: boolean; onRedirect?: () => void },
     timeoutMs = REQUEST_TIMEOUT_MS
   ): Promise<Response> {
     const origin = new URL(this.baseUrl).origin;
@@ -919,11 +940,15 @@ export class WilmaSession {
       if (stopAtLogin && /^\/login\/?$/i.test(next.pathname)) {
         return resp; // logged out: the caller decides
       }
+      if (init?.once && method !== "GET" && (resp.status === 307 || resp.status === 308)) {
+        return resp;
+      }
       if (hop >= MAX_REDIRECTS) {
         idle.stop();
         await resp.body?.cancel();
         throw new APIError("Wilma redirected too many times", resp.status);
       }
+      init?.onRedirect?.();
       await resp.body?.cancel();
       // Like browsers: 303, and 301/302 after a POST, continue as GET without a body.
       if (resp.status === 303 || ((resp.status === 301 || resp.status === 302) && method === "POST")) {

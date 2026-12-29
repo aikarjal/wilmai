@@ -28,10 +28,28 @@ export interface StoredProfile {
   hidden?: string[];
   /** A new grant identifier on each opt-in. Revoking and granting again invalidates pending writes. */
   mcpWriteGrant?: string;
+  /** The mcpWriteGrant that also covers applying for leave. Any other value, as after a new grant, doesn't. */
+  mcpLeaveGrant?: string;
   lastStudentNumber?: string | null;
   lastStudentName?: string | null;
   lastUsedAt: string;
 }
+
+/** Whether the login's write grant also covers applying for leave. */
+export const allowsLeave = (p: StoredProfile) => Boolean(p.mcpWriteGrant) && p.mcpLeaveGrant === p.mcpWriteGrant;
+
+/** Allow or revoke MCP writes, with or without applying for leave. Always a new grant. */
+export function setWriteGrant(p: StoredProfile, stamp: string | null, leave = false): void {
+  delete p.mcpWriteGrant;
+  delete p.mcpLeaveGrant;
+  if (!stamp) return;
+  p.mcpWriteGrant = stamp;
+  if (leave) p.mcpLeaveGrant = stamp;
+}
+
+/** What assistants may do with a saved login, as the CLI and wilma_account tell it. */
+export const mcpAccessOf = (p: StoredProfile) =>
+  p.mcpWriteGrant ? { mcpAccess: "read-write", applyForLeave: allowsLeave(p) } : { mcpAccess: "read-only" };
 
 export interface SavedStudent {
   studentNumber: string;

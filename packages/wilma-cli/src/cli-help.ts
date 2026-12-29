@@ -90,7 +90,7 @@ const COMMAND_HELP: Record<string, CommandHelp> = {
   applications: {
     usage: [`wilma applications [${STUDENT}]`],
     about:
-      "Applications sent to the school, such as leave from school, with its decisions (Hakemukset ja päätökset), and the application forms Wilma offers. waiting: true means no decision yet. complete: false means part of Wilma's page wasn't understood, so there may be applications that aren't listed. unverified: true means Wilma answered with a page that isn't this child's, so nothing is shown. Applying is done in Wilma.",
+      "Applications sent to the school, such as leave from school, with its decisions (Hakemukset ja päätökset), and the application forms Wilma offers. waiting: true means no decision yet. complete: false means part of Wilma's page wasn't understood, so there may be applications that aren't listed. unverified: true means Wilma answered with a page that isn't this child's, so nothing is shown. The CLI doesn't apply; MCP can apply for leave, in Helsinki's Wilma, when the guardian allows it.",
     examples: ["wilma applications", "wilma applications --student Kiia"],
     output: "{ students: [{ student, applications: [{ school, form, applied, decision, decided, valid, waiting }], forms: [name], complete, unavailable?, unverified? }] }",
   },
@@ -101,9 +101,9 @@ const COMMAND_HELP: Record<string, CommandHelp> = {
     examples: ["wilma students"],
   },
   login: {
-    usage: ["wilma login [--no-browser]", "wilma login --tenant <url|city> --username <name> [--password-stdin] [--totp-secret <key>] [--mcp-access read-only|read-write]"],
+    usage: ["wilma login [--no-browser]", "wilma login --tenant <url|city> --username <name> [--password-stdin] [--totp-secret <key>] [--mcp-access read-only|read-write|read-write+leave]"],
     about:
-      "Log in to Wilma, with a parent's account or a student's own. Opens a one-time login page in the browser where the user picks their school's Wilma; logins are saved on this computer. The page shows every saved Wilma with its children: families with children on different Wilmas add each one there, untick a child Wilma lists twice, log in again or remove a Wilma. Guardians choose Read only (default) or Read and write for MCP. Read and write allows all MCP actions without further WilmAI prompts, including messages, invitations and absence reports. Without a browser, pass --tenant and --username with the password on stdin or in WILMA_PASSWORD.",
+      "Log in to Wilma, with a parent's account or a student's own. Opens a one-time login page in the browser where the user picks their school's Wilma; logins are saved on this computer. The page shows every saved Wilma with its children: families with children on different Wilmas add each one there, untick a child Wilma lists twice, log in again or remove a Wilma. Guardians choose Read only (default) or Read and write for MCP. Read and write allows all MCP actions without further WilmAI prompts, including messages, invitations and absence reports. Applying for leave from school is allowed separately, on the same page or with --mcp-access read-write+leave. Without a browser, pass --tenant and --username with the password on stdin or in WILMA_PASSWORD.",
     examples: ["wilma login"],
   },
   accounts: {

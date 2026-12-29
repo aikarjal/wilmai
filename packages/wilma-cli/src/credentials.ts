@@ -12,6 +12,7 @@ import {
   obfuscateSecret,
   revealSecret,
   savedStudent,
+  setWriteGrant,
   type CliConfig,
   type StoredProfile,
 } from "./config.js";
@@ -317,6 +318,8 @@ export async function saveLogin(
     totpSecret?: string | null;
     students: StudentInfo[];
     mcpWrite?: boolean;
+    /** With mcpWrite: applying for leave too. */
+    mcpLeave?: boolean;
   },
   choice: StoreChoice = { store: "file" }
 ): Promise<StoredProfile & { note?: string }> {
@@ -371,11 +374,11 @@ export async function saveLogin(
       credentialsStamp: newCredentialsStamp(),
       students: input.students.map(savedStudent),
       ...(previous?.hidden?.length ? { hidden: previous.hidden } : {}),
-      ...(input.mcpWrite && input.students.some(s => s.role === "guardian") ? { mcpWriteGrant: newCredentialsStamp() } : {}),
       lastStudentNumber: lastStudent?.studentNumber ?? null,
       lastStudentName: lastStudent?.name ?? null,
       lastUsedAt: new Date().toISOString(),
     };
+    if (input.mcpWrite && input.students.some(s => s.role === "guardian")) setWriteGrant(stored, newCredentialsStamp(), input.mcpLeave);
     // Logging in again keeps the login's place in the list (`wilma accounts` numbers stay put).
     const at = latest.profiles.findIndex(sameAccount);
     const others = latest.profiles.filter((p) => !sameAccount(p));

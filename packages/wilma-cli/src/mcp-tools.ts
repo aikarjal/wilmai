@@ -297,7 +297,7 @@ export function registerWilmaTools(server: McpServer, ctx: ToolHost): void {
     {
       title: "Applications and decisions",
       description:
-        "Applications to the school (Hakemukset ja päätökset), such as leave from school, with the school's decisions: the form, the day applied, the decision in the school's words, its day and when it's valid. waiting: true means no decision yet. A row without a form is a decision made without an application. forms lists the application forms Wilma offers; applying is done in Wilma. complete: false means part of the page wasn't understood, unavailable: [\"applications\"] that this Wilma doesn't show them to this account, and unverified: true that Wilma answered with a page that isn't this child's. None of these means there are none.",
+        "Applications to the school (Hakemukset ja päätökset), such as leave from school, with the school's decisions: the form, the day applied, the decision in the school's words, its day and when it's valid. waiting: true means no decision yet. A row without a form is a decision made without an application. forms lists the application forms Wilma offers. complete: false means part of the page wasn't understood, unavailable: [\"applications\"] that this Wilma doesn't show them to this account, and unverified: true that Wilma answered with a page that isn't this child's. None of these means there are none.",
       inputSchema: { student: studentArg },
       annotations: { title: "Applications and decisions", ...READ_ONLY },
     },

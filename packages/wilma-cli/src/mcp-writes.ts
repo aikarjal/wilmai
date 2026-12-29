@@ -2,12 +2,13 @@ import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 import { finnishIsoString, slotState, type MessageRecipient, type WilmaClient } from "@wilm-ai/wilma-client";
 import {
-  answerInvitation, composeToAll, declineInvitation, NotOfferedError, prepareAbsenceReport, prepareMessage,
-  prepareReply, sendAbsenceReport, sendMessage, sendReply, WriteRefusedError,
+  answerInvitation, composeToAll, declineInvitation, leaveDaysProblem, NotOfferedError, prepareAbsenceReport,
+  prepareLeaveApplication, prepareMessage, prepareReply, sendAbsenceReport, sendLeaveApplication, sendMessage,
+  sendReply, WriteRefusedError,
 } from "@wilm-ai/wilma-client/write";
 import { createAccess } from "./access.js";
 import { withProxyScope } from "./cli-proxy.js";
-import { loadConfig } from "./config.js";
+import { allowsLeave, loadConfig } from "./config.js";
 import { resolveAccounts, type ActiveAccount } from "./credentials.js";
 import { json, READ_ONLY, textResult } from "./mcp-tools.js";
 
@@ -23,10 +24,15 @@ type Operation = (client: WilmaClient, beforeSubmit: () => Promise<void>) => Pro
 
 // An environment opt-in belongs to that one complete environment login. It can never
 // turn on writes for a saved profile, even if a credential is missing.
-function grant(account: ActiveAccount, student?: string): string | undefined {
-  if (account.source === "env") return process.env.WILMAI_MCP_ACCESS === "read-write" ? "env" : undefined;
+// Applying for leave has a permission of its own: older grants didn't list it.
+function grant(account: ActiveAccount, student?: string, leave = false): string | undefined {
+  if (account.source === "env") {
+    const mode = process.env.WILMAI_MCP_ACCESS;
+    return mode === "read-write+leave" || (mode === "read-write" && !leave) ? mode : undefined;
+  }
   const p = account.stored;
   if (!p || typeof p.mcpWriteGrant !== "string" || !/^[a-f0-9]{16}$/.test(p.mcpWriteGrant)) return;
+  if (leave && !allowsLeave(p)) return;
   if (p.students?.some(s => s.role === "guardian" && s.studentNumber &&
       (!student || s.studentNumber === student) && !p.hidden?.includes(s.studentNumber))) return p.mcpWriteGrant;
 }
@@ -35,6 +41,9 @@ export function writeAccount(account: ActiveAccount): string | undefined {
   if (!grant(account)) return;
   return account.stored?.id ?? `${account.profile.baseUrl}|${account.profile.username}`;
 }
+
+/** Whether assistants may also apply for leave with this login. */
+export const mayApplyForLeave = (account: ActiveAccount) => grant(account, undefined, true) !== undefined;
 
 async function recipients(client: WilmaClient) {
   const [list, details] = await Promise.all([client.messages.recipients(), client.student.get()]);
@@ -49,7 +58,7 @@ async function recipients(client: WilmaClient) {
 export function registerWrites(server: McpServer, disconnected: AbortSignal) {
   let pending = false;
   const attempts: number[] = [];
-  async function run(args: Target, signal: AbortSignal, write: boolean, operation: Operation) {
+  async function run(args: Target, signal: AbortSignal, write: boolean, operation: Operation, leave = false) {
     if (write) {
       const now = Date.now();
       while (attempts.length && attempts[0] <= now - 3_600_000) attempts.shift();
@@ -60,7 +69,10 @@ export function registerWrites(server: McpServer, disconnected: AbortSignal) {
     try {
       const config = await loadConfig();
       const account = (await resolveAccounts(config)).find(a => writeAccount(a) === args.account);
-      const initial = account && grant(account, args.student);
+      const initial = account && grant(account, args.student, leave);
+      if (leave && account && !initial && grant(account, args.student)) {
+        return textResult("This login's permission doesn't cover applications for leave. The guardian can allow them on the login page (wilma_login). Nothing submitted.", true);
+      }
       if (!account || !initial || signal.aborted || disconnected.aborted) {
         return textResult("No write access for this login and child. Nothing submitted.", true);
       }
@@ -74,7 +86,7 @@ export function registerWrites(server: McpServer, disconnected: AbortSignal) {
           if (!write || submitting || signal.aborted || disconnected.aborted || !live || live.student.name !== child.student.name ||
               !fresh || fresh.source !== account.source || fresh.profile.baseUrl !== account.profile.baseUrl ||
               fresh.profile.username !== account.profile.username || fresh.stored?.credentialsStamp !== account.stored?.credentialsStamp ||
-              grant(fresh, args.student) !== initial) {
+              grant(fresh, args.student, leave) !== initial) {
             throw new NotOfferedError("The login, child or permission changed. Check wilma_account.");
           }
           submitting = true;
@@ -200,9 +212,41 @@ export function registerWrites(server: McpServer, disconnected: AbortSignal) {
       return { date: args.date, reason: reason.label, notice };
     })),
   ];
-  for (const tool of tools) tool.disable();
+  // Listed only when a login allows applying for leave too.
+  const leaveTools = [
+    server.registerTool("wilma_leave_options", {
+      title: "Check the leave form",
+      description: "Wilma's form for leave known in advance, such as a trip: its instructions, the guardian it names as the applicant, and how many applications on it already wait for a decision (null: not known). Works in Helsinki's Wilma so far. For being ill today or tomorrow use wilma_absence_options.",
+      inputSchema: target, annotations: READ_ONLY,
+    }, (args, { signal }) => run(args, signal, false, async client => {
+      const { name, guidance, guardian, maxReasonLength, waiting } = await prepareLeaveApplication(client);
+      return { form: name, guidance, guardian, maxReasonLength, waiting };
+    }, true)),
+
+    server.registerTool("wilma_apply_leave", {
+      title: "Apply for leave",
+      description: "Apply to the school for a child's leave on days known in advance. The school decides: wilma_applications shows the decision. Check wilma_leave_options first, and wilma_applications for earlier applications. A waiting one shows the day it was filed (applied), never the days of leave it asks for: don't infer them. If one is waiting that could be for the same days, ask the guardian to check it in Wilma before you submit. One call per child. Use only a reason the guardian wants shared with the school.",
+      inputSchema: {
+        ...target, from: z.iso.date().describe("First day of leave."),
+        to: z.iso.date().describe("Last day of leave. The same as from for one day."), reason: words,
+      },
+      annotations: writes,
+    }, (args, { signal }) => run(args, signal, true, async (client, beforeSubmit) => {
+      const { from, to, reason } = args;
+      const problem = leaveDaysProblem(from, to);
+      if (problem) throw new NotOfferedError(problem);
+      const form = await prepareLeaveApplication(client);
+      if (form.maxReasonLength && reason.length > form.maxReasonLength) throw new NotOfferedError(`The reason can have at most ${form.maxReasonLength} characters.`);
+      await sendLeaveApplication(client, form, { from, to, reason, beforeSubmit });
+      return { form: form.name, from, to, reason, guardian: form.guardian,
+        notice: "Wilma saved the application and showed it with these days and this reason. It waits for the school's decision." };
+    }, true)),
+  ];
+  for (const tool of [...tools, ...leaveTools]) tool.disable();
   return async () => {
-    const allowed = !disconnected.aborted && (await resolveAccounts(await loadConfig())).some(a => grant(a));
-    for (const tool of tools) if (tool.enabled !== allowed) tool.update({ enabled: allowed });
+    const accounts = disconnected.aborted ? [] : await resolveAccounts(await loadConfig());
+    for (const [list, allowed] of [[tools, accounts.some(a => grant(a))], [leaveTools, accounts.some(mayApplyForLeave)]] as const) {
+      for (const tool of list) if (tool.enabled !== allowed) tool.update({ enabled: allowed });
+    }
   };
 }

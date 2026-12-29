@@ -12,7 +12,7 @@ import { type WilmaAccess, useSessionStore } from "./agent-data.js";
 import { fileSessionStore, nameSessionOwner } from "./session-store.js";
 import { createAccess, logoutAccounts } from "./access.js";
 import { loadConfig } from "./config.js";
-import { registerWrites, writeAccount } from "./mcp-writes.js";
+import { mayApplyForLeave, registerWrites, writeAccount } from "./mcp-writes.js";
 import { ENV_VARS, hasEnvAccount, isMfaFailure, resolveAccounts, type ActiveAccount } from "./credentials.js";
 import { createUniqueDownloadFile } from "./downloads.js";
 import { appName, browserAvailability, openBrowser, startLoginServer, type LoginServer } from "./login-server.js";
@@ -26,7 +26,7 @@ const SECRET_SETTINGS_HINT = [
   "  1. Ask which city their children's school is in (or the school's name), call wilma_find_school, and let them pick their Wilma from the results.",
   `  2. Ask them to add their Wilma login to this agent's secret or environment settings: ${ENV_VARS.username}=<username>, ${ENV_VARS.password}=<password>`,
   `     (${ENV_VARS.totpSecret}=<authenticator setup key> if the account uses two-step verification), and set ${ENV_VARS.tenant} to the Wilma address they picked.`,
-  "MCP defaults to read-only. Only if the user wants all writes without further WilmAI prompts, they can set WILMAI_MCP_ACCESS=read-write for this environment login.",
+  "MCP defaults to read-only. Only if the user wants all writes without further WilmAI prompts, they can set WILMAI_MCP_ACCESS=read-write for this environment login (read-write+leave to allow applications for leave from school too).",
   "Never ask the user to type their Wilma password into the chat.",
 ].join("\n");
 
@@ -184,7 +184,7 @@ function createWilmaMcpServer(version: string): McpServer {
     {
       title: "Wilma account status",
       description:
-        "Shows mcpAccess and, for read-write accounts, writeAccount for use with a specific student number. Which Wilma logins are connected: each one's Wilma, username, role (\"guardian\", or \"student\" for a student's own login) and the children it lists. Families with children on different Wilmas connect one login per Wilma (wilma_login adds another). When two logins on one Wilma list the same child (a parent's and the child's own), tools read that child through the guardian's login, and the other login's entry for the child says readVia. A child unticked on the login page (a profile Wilma lists twice) has hidden: true and isn't read.",
+        "Shows mcpAccess and, for read-write accounts, writeAccount for use with a specific student number. applyForLeave says whether assistants may also apply for leave from school, which the guardian allows separately on the login page (wilma_login). Which Wilma logins are connected: each one's Wilma, username, role (\"guardian\", or \"student\" for a student's own login) and the children it lists. Families with children on different Wilmas connect one login per Wilma (wilma_login adds another). When two logins on one Wilma list the same child (a parent's and the child's own), tools read that child through the guardian's login, and the other login's entry for the child says readVia. A child unticked on the login page (a profile Wilma lists twice) has hidden: true and isn't read.",
       inputSchema: {},
       annotations: { title: "Wilma account status", ...READ_ONLY },
     },
@@ -194,7 +194,7 @@ function createWilmaMcpServer(version: string): McpServer {
         const logins = await access.logins();
         const wilmas = logins.map((login, i) => {
           const id = login.role === "guardian" ? writeAccount(active[i]) : undefined;
-          return id ? { ...login, mcpAccess: "read-write", writeAccount: id } : { ...login, mcpAccess: "read-only" };
+          return id ? { ...login, mcpAccess: "read-write", applyForLeave: mayApplyForLeave(active[i]), writeAccount: id } : { ...login, mcpAccess: "read-only" };
         });
         return json({ connected: true, source: active[0].source, wilmas });
       }, false);
