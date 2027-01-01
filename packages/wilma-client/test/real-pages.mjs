@@ -4,6 +4,7 @@
 // change in Wilma's pages shows up here instead of as an empty list.
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import { mock } from "node:test";
 import { parseNewsDetailHtml, parseNewsListHtml } from "../dist/parsers/news.js";
 import { parseAttendanceHtml, summarizeLessonNotes } from "../dist/parsers/attendance.js";
 import { parseGradebookHtml } from "../dist/parsers/gradebook.js";
@@ -22,7 +23,10 @@ const finnishDay = (date) => new Intl.DateTimeFormat("en-CA", { timeZone: "Europ
 
 /* ---------------- bulletins ---------------- */
 {
+  // The saved page omits the year on May–September dates. Read them as of capture.
+  mock.timers.enable({ apis: ["Date"], now: Date.parse("2026-10-07T12:00:00+03:00") });
   const news = parseNewsListHtml(fixture("news-list.html"));
+  mock.timers.reset();
   assert.equal(news.length, 42, "dated, pinned and older bulletins");
   assert.equal(new Set(news.map((n) => n.wilmaId)).size, 42);
   const dated = news.filter((n) => n.published);
