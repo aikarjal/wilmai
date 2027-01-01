@@ -94,7 +94,7 @@ const school = createServer(async (req, res) => {
   }
   if (path === "/attendance/report") {
     if (state.onReport) await state.onReport();
-    return html(`<form action="/!123/attendance/savereport"><input type="hidden" name="formkey" value="secret">
+    return html(`<form action="/!${state.reportStudent ?? "123"}/attendance/savereport"><input type="hidden" name="formkey" value="secret">
       <input type="hidden" name="ReportDate" value="46302">
       <select name="type"><option value="83">Terveydellinen syy</option></select>
       <input type="text" name="text"><button type="submit" name="savebtn">Send</button></form>`);
@@ -254,6 +254,10 @@ try {
     const report = { date: form.date, reason: "83", text: "Example" };
     await denied("wilma_report_absence", { ...report, date: "2026-10-08" });
     await denied("wilma_report_absence", { ...report, reason: "off-menu" });
+    state.reportStudent = "1234";
+    await denied("wilma_absence_options", {});
+    await denied("wilma_report_absence", report);
+    state.reportStudent = "123";
     state.onReport = async () => { await grant(false); await grant(true); };
     await denied("wilma_report_absence", report);
     state.onReport = undefined;

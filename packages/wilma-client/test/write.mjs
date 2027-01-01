@@ -75,6 +75,10 @@ function fakeWilma() {
     if (!sid || sid !== state.alive) return reply(req.method === "POST" ? 403 : 302, { headers: { location: "/login" } });
     if (req.method === "POST") state.posts.push({ path, body: req.body, headers: req.headers });
 
+    if (state.intercept) {
+      const response = state.intercept(req, path, reply, page);
+      if (response) return response;
+    }
     switch (`${req.method} ${path}`) {
       case "GET /api/v1/accounts/me/roles":
         return json({ payload: [{ type: "guardian", slug: "!1234567", name: "Testi Lapsi" }] });
@@ -83,7 +87,7 @@ function fakeWilma() {
       case `GET ${S}/attendance/report`:
         return page(`<div class="alert alert-info">Ilmoitus näkyy opettajille Wilmassa.</div>
 <h3>Poissaolon ajankohta: Huomenna, 7.10.</h3>
-<form action="${S}/attendance/savereport" method="post">
+<form action="${state.reportAction ?? S + "/attendance/savereport"}" method="post">
   <input type="hidden" name="formkey" value="fk-1"><input type="hidden" name="ReportDate" value="46302">
   <select name="type"><option value="0">-</option><option value="83">Terveydellinen syy</option></select>
   <input type="text" name="text" value="">
@@ -207,6 +211,63 @@ const posts = (wilma) => wilma.state.posts.map((p) => `${p.path} ${p.body}`);
   wilma.state.absenceAnswer = "silent"; // only the notice that was already on the form page
   await assert.rejects(() => sendAbsenceReport(child, form, { reason: "83" }), WriteUnconfirmedError);
   assert.equal(wilma.state.posts.length, 3, "one post per send, never repeated");
+}
+
+// A sibling's form must never be shown or submitted, even with a valid form key.
+{
+  const { wilma, account, child } = await setup();
+  const sibling = account.forStudent("123");
+  wilma.state.intercept = (_, path, reply) => {
+    if (path === "/!123/attendance/report") return reply(302, { headers: { location: S + "/attendance/report" } });
+  };
+  await assert.rejects(prepareAbsenceReport(sibling), NotOfferedError);
+  for (const action of ["/!123/attendance/savereport", S + "/other?savereport"]) {
+    wilma.state.reportAction = action;
+    await assert.rejects(prepareAbsenceReport(child), NotOfferedError);
+  }
+  wilma.state.reportAction = "/attendance/savereport";
+  const form = await prepareAbsenceReport(child);
+  const other = await setup();
+  const input = { reason: "83", beforeSubmit: async () => assert.fail("invalid forms must fail before consent") };
+  await assert.rejects(sendAbsenceReport(sibling, form, input), TypeError);
+  await assert.rejects(sendAbsenceReport(other.child, form, input), TypeError);
+  const prefixed = await prepareAbsenceReport(other.child);
+  await assert.rejects(sendAbsenceReport(other.account.forStudent("123"), prefixed, input), TypeError);
+  form.form.action = "/!123/attendance/savereport";
+  await assert.rejects(sendAbsenceReport(child, form, input), TypeError);
+  assert.deepEqual([...posts(wilma), ...posts(other.wilma)], []);
+}
+
+// Follow only redirects that turn the POST into a bodyless GET. Never replay a write.
+for (const status of [300, 301, 302, 303, 307, 308, 399]) {
+  const { wilma, child, account } = await setup();
+  const form = await prepareAbsenceReport(child);
+  const safe = [301, 302, 303].includes(status);
+  const location = safe ? S + "/attendance/report?saved" : "/!123/attendance/savereport";
+  const requests = [];
+  wilma.state.intercept = (req, path, reply) => {
+    requests.push([req.method, path]);
+    if (req.method === "POST") return reply(status, { headers: { location } });
+    assert.equal(req.body, undefined);
+    assert.equal(req.headers["content-type"], undefined);
+  };
+  const send = sendAbsenceReport(account.forStudent("1234567"), form, { reason: "83" });
+  if (safe) assert.match((await send).notice, /tallennettu/);
+  else await assert.rejects(send, WriteUnconfirmedError);
+  assert.deepEqual(requests, [["POST", S + "/attendance/savereport"], ...(safe ? [["GET", location]] : [])]);
+}
+
+// A sibling's success notice or an expired confirmation page tells us nothing about the POST.
+for (const status of [200, 302, 403]) {
+  const { wilma, child } = await setup();
+  const form = await prepareAbsenceReport(child);
+  const location = (status === 200 ? "/!123" : S) + "/attendance/report?saved";
+  wilma.state.intercept = (req, path, reply, page) => {
+    if (req.method === "POST") return reply(303, { headers: { location } });
+    if (path === location) return status === 200 ? page('<div class="alert alert-success">Saved</div>') : reply(status, { headers: { location: "/login" } });
+  };
+  await assert.rejects(sendAbsenceReport(child, form, { reason: "83" }), WriteUnconfirmedError);
+  assert.equal(wilma.state.posts.length, 1);
 }
 
 // 2. Answering an open discussion: the quick-reply form, confirmed in the thread.
@@ -381,6 +442,31 @@ const posts = (wilma) => wilma.state.posts.map((p) => `${p.path} ${p.body}`);
   const again = await prepareMessage(child, { teacherId: 555 });
   await sendMessage(child, again, { subject: "Kysymys", text: "Hei" });
   assert.equal(wilma.state.posts.length, 1, "prepared again under the continued session, sent once");
+}
+
+// 6c. A concurrent read is still logging back in when submit starts waiting.
+{
+  const wilma = fakeWilma();
+  let started, resume;
+  const loggingIn = new Promise(resolve => { started = resolve; });
+  const proceed = new Promise(resolve => { resume = resolve; });
+  const transport = async req => {
+    if (wilma.state.sid && req.method === "POST" && new URL(req.url).pathname === "/login") {
+      started();
+      await proceed;
+    }
+    return wilma.transport(req);
+  };
+  const account = await WilmaClient.login(profile, undefined, { transport });
+  const child = account.forStudent("1234567");
+  const form = await prepareAbsenceReport(child);
+  wilma.state.alive = "someone-else";
+  const read = account.students();
+  await loggingIn;
+  const send = sendAbsenceReport(child, form, { reason: "83" });
+  resume();
+  await Promise.all([read, assert.rejects(send, SessionEndedError)]);
+  assert.equal(wilma.state.posts.length, 0, "a stale form never goes to the new session");
 }
 
 // 7. Writes are per child.

@@ -22,7 +22,7 @@
 import * as cheerio from "cheerio";
 import type { CheerioAPI } from "cheerio";
 import type { WilmaClient } from "./client.js";
-import { SessionEndedError, type WilmaSession } from "./session.js";
+import { WriteUnconfirmedError, type WilmaSession } from "./session.js";
 import { sessionOf } from "./internal.js";
 import { pageErrors, pageFormkey, pageNotices, readForm, setField, wilmaPath, type WilmaForm } from "./parsers/forms.js";
 import { slotState } from "./parsers/invitations.js";
@@ -32,6 +32,7 @@ import type { Invitation, Message, MessageRecipient } from "./types.js";
 
 export type { WilmaForm } from "./parsers/forms.js";
 export { FormOutsideWilmaError } from "./parsers/forms.js";
+export { WriteUnconfirmedError } from "./session.js";
 
 /** Wilma doesn't offer this here right now (no answer form, absence reports closed…). Nothing was sent. */
 export class NotOfferedError extends Error {
@@ -46,14 +47,6 @@ export class WriteRefusedError extends Error {
   constructor(message: string) {
     super(message);
     this.name = "WriteRefusedError";
-  }
-}
-
-/** The form reached Wilma, but the result didn't show. It may have gone through: check Wilma before sending again. */
-export class WriteUnconfirmedError extends Error {
-  constructor(message: string) {
-    super(message);
-    this.name = "WriteUnconfirmedError";
   }
 }
 
@@ -94,14 +87,23 @@ export function wilmaDayToIso(value: string): string | null {
   return new Date(Date.UTC(1899, 11, 30) + n * 86_400_000).toISOString().slice(0, 10);
 }
 
+// Keep the verified destination and login separate from the editable form.
+// Retaining a form mustn't keep the login's cookies and credentials alive.
+const reportTargets = new WeakMap<AbsenceReportForm, { login: symbol; action: string; sessionMark: number }>();
+
 export async function prepareAbsenceReport(client: WilmaClient): Promise<AbsenceReportForm> {
   const session = sessionFor(client);
-  const { $, url } = await page(session, "/attendance/report");
+  const { $, url, sessionMark } = await page(session, "/attendance/report");
+  if (!session.isOwnPage(url)) throw new NotOfferedError("Wilma didn't show this child's absence report.");
   const el = $("form")
     .filter((_, f) => /savereport/i.test($(f).attr("action") ?? ""))
     .first();
   if (!el.length) throw new NotOfferedError("Wilma doesn't offer an absence report for this child right now.");
   const form = readForm($, el, url);
+  const action = session.getPrefixedPath(form.action);
+  if (action.split("?")[0].replace(/\/$/, "") !== session.getPrefixedPath("/attendance/savereport")) {
+    throw new NotOfferedError("Wilma's form doesn't save an absence report for this child.");
+  }
   const select = form.selects[0];
   const reasons = (select?.options ?? [])
     .filter((o) => o.value && o.value !== "0" && !/^-*$/.test(o.label))
@@ -119,9 +121,9 @@ export async function prepareAbsenceReport(client: WilmaClient): Promise<Absence
       .get()
       .find((t) => /ilmoit|anmäl|report/i.test(t)) ?? "";
   const textField = el.find("input[type=text][name], textarea[name]").first().attr("name") ?? null;
-  return {
+  const prepared: AbsenceReportForm = {
     kind: "absence-report",
-    sessionMark: session.sessionMark,
+    sessionMark,
     date: reportDate ? wilmaDayToIso(reportDate) : null,
     dateLabel: heading ? heading.replace(/^[^:]*:\s*/, "") : "",
     reasons,
@@ -132,24 +134,38 @@ export async function prepareAbsenceReport(client: WilmaClient): Promise<Absence
     textField,
     noticesBefore: pageNotices($),
   };
+  reportTargets.set(prepared, { login: session.loginIdentity, action, sessionMark });
+  return prepared;
 }
 
-/** Report the absence (once). Returns Wilma's confirmation. */
+/** Report the absence (once) with the original form object from prepareAbsenceReport. */
 export async function sendAbsenceReport(
   client: WilmaClient,
   prepared: AbsenceReportForm,
   input: { reason: string; text?: string; beforeSubmit?: () => Promise<void> }
 ): Promise<{ notice: string }> {
   const session = sessionFor(client);
-  if (prepared.kind !== "absence-report") throw new TypeError("Expected a form from prepareAbsenceReport()");
+  const target = reportTargets.get(prepared);
+  if (
+    !target ||
+    target.login !== session.loginIdentity ||
+    !target.action.startsWith(session.getPrefixedPath("/")) ||
+    target.action !== session.getPrefixedPath(prepared.form.action)
+  ) {
+    throw new TypeError("Expected an absence report prepared for this login and child");
+  }
   if (!prepared.reasons.some((r) => r.value === input.reason)) throw new TypeError("Pick one of the form's reasons");
   let fields = setField(prepared.form.fields, prepared.reasonField, input.reason);
   if (prepared.textField) fields = setField(fields, prepared.textField, input.text ?? "");
   fields = withButton(fields, prepared.form, "savebtn");
 
   if (input.beforeSubmit) await input.beforeSubmit();
-  sameSession(session, prepared);
-  const answer = await read(await session.submit(prepared.form.action, fields), "The report");
+  const resp = await session.submit(target.action, fields, { sessionMark: target.sessionMark });
+  if (!session.isOwnPage(resp.url)) {
+    await resp.body?.cancel();
+    throw new WriteUnconfirmedError("Wilma didn't show this child's confirmation. Check the child's lesson notes before reporting again.");
+  }
+  const answer = await read(resp, "The report");
   const refused = pageErrors(answer.$);
   if (refused) throw new WriteRefusedError(`Wilma didn't take the report: ${refused}`);
   const notice = pageNotices(answer.$).find((n) => !prepared.noticesBefore.includes(n));
@@ -186,13 +202,13 @@ export interface ReplyForm {
 
 export async function prepareReply(client: WilmaClient, messageId: number): Promise<ReplyForm> {
   const session = sessionFor(client);
-  const { $, url } = await page(session, `/messages/${messageId}`);
+  const { $, url, sessionMark } = await page(session, `/messages/${messageId}`);
 
   const quick = $("form#quickreply-form").first();
   if (quick.length && quick.attr("action")) {
     const form = readForm($, quick, url);
     sendButton(form, "quickbtn");
-    return { kind: "reply", sessionMark: session.sessionMark, messageId, mode: "discussion", subject: null, recipients: [], form, bodyField: form.textareas[0] ?? "bodytext" };
+    return { kind: "reply", sessionMark, messageId, mode: "discussion", subject: null, recipients: [], form, bodyField: form.textareas[0] ?? "bodytext" };
   }
 
   let href: string | undefined;
@@ -206,7 +222,7 @@ export async function prepareReply(client: WilmaClient, messageId: number): Prom
   const compose = await composeForm(session, wilmaPath(href, url));
   return {
     kind: "reply",
-    sessionMark: session.sessionMark,
+    sessionMark: compose.sessionMark,
     messageId,
     mode: "private",
     subject: compose.subject,
@@ -225,8 +241,7 @@ export async function sendReply(client: WilmaClient, prepared: ReplyForm, text: 
   const body = editorBody(prepared.form, text);
   const fields = withButton(setField(prepared.form.fields, prepared.bodyField, body), prepared.form, prepared.mode === "discussion" ? "quickbtn" : "addsavebtn");
   if (beforeSubmit) await beforeSubmit();
-  sameSession(session, prepared);
-  const answer = await read(await session.submit(prepared.form.action, fields), "The answer");
+  const answer = await read(await session.submit(prepared.form.action, fields, { sessionMark: prepared.sessionMark }), "The answer");
   const refused = pageErrors(answer.$);
   if (refused) throw new WriteRefusedError(`Wilma didn't send the answer: ${refused}`);
   if (await wasSent(client, before, { messageId: prepared.messageId, subject: prepared.subject, text })) return;
@@ -281,7 +296,7 @@ export async function prepareMessage(client: WilmaClient, to: { teacherId: strin
   const collated = compose.form.checkboxes?.find((c) => c.name === COLLATED);
   return {
     kind: "message",
-    sessionMark: session.sessionMark,
+    sessionMark: compose.sessionMark,
     recipients: compose.recipients,
     form: compose.form,
     subjectField: compose.subjectField,
@@ -308,8 +323,7 @@ export async function sendMessage(client: WilmaClient, prepared: MessageForm, in
   fields = setField(fields, prepared.subjectField, input.subject);
   fields = withButton(setField(fields, prepared.bodyField, editorBody(prepared.form, input.text)), prepared.form, "addsavebtn");
   if (input.beforeSubmit) await input.beforeSubmit();
-  sameSession(session, prepared);
-  const answer = await read(await session.submit(prepared.form.action, fields), "The message");
+  const answer = await read(await session.submit(prepared.form.action, fields, { sessionMark: prepared.sessionMark }), "The message");
   const refused = pageErrors(answer.$);
   if (refused) throw new WriteRefusedError(`Wilma didn't send the message: ${refused}`);
   if (await wasSent(client, before, { messageId: null, subject: input.subject, text: input.text })) return;
@@ -352,8 +366,7 @@ export async function answerInvitation(
   if (action === "apply" && state !== "open") throw new NotOfferedError(`Signing up isn't open for this time (${state}).`);
   if (action === "cancel" && state !== "chosen") throw new NotOfferedError(`This sign-up can't be cancelled (${state}).`);
 
-  const { $ } = await page(session, `/messages/${messageId}`);
-  const mark = session.sessionMark;
+  const { $, sessionMark } = await page(session, `/messages/${messageId}`);
   const formkey = pageFormkey($);
   if (!formkey) throw new NotOfferedError("Wilma's invitation page has no form key.");
   const fields: [string, string][] = [
@@ -364,8 +377,8 @@ export async function answerInvitation(
     ["kortti", String(messageId)],
   ];
   if (opts.beforeSubmit) await opts.beforeSubmit(message);
-  sameSession(session, { sessionMark: mark });
   const resp = await session.submit("/messages/apply/", fields, {
+    sessionMark,
     headers: { "X-Requested-With": "XMLHttpRequest", Accept: "application/json, text/javascript, */*; q=0.01" },
   });
   const answer = await read(resp, "The sign-up");
@@ -408,8 +421,7 @@ export async function declineInvitation(
     throw new NotOfferedError(opts.undo ? "The family hasn't said it won't attend." : "The family has already said it won't attend.");
   }
 
-  const { $ } = await page(session, `/messages/${messageId}`);
-  const mark = session.sessionMark;
+  const { $, sessionMark } = await page(session, `/messages/${messageId}`);
   const formkey = pageFormkey($);
   if (!formkey) throw new NotOfferedError("Wilma's invitation page has no form key.");
   const fields: [string, string][] = [
@@ -418,8 +430,8 @@ export async function declineInvitation(
     ["kortti", String(messageId)],
   ];
   if (opts.beforeSubmit) await opts.beforeSubmit(message);
-  sameSession(session, { sessionMark: mark });
   const resp = await session.submit("/messages/apply", fields, {
+    sessionMark,
     headers: { "X-Requested-With": "XMLHttpRequest", Accept: "application/json, text/javascript, */*; q=0.01" },
   });
   const answer = await read(resp, "The answer");
@@ -441,13 +453,6 @@ export async function declineInvitation(
 
 // ---------------------------------------------------------------------------
 
-/** A form's key belongs to the session it was read in: refuse to post it under another one. */
-function sameSession(session: WilmaSession, prepared: { sessionMark?: number }): void {
-  if (prepared.sessionMark !== undefined && prepared.sessionMark !== session.sessionMark) {
-    throw new SessionEndedError("The Wilma session changed after the form was prepared; nothing was sent. Prepare it again.");
-  }
-}
-
 function sessionFor(client: WilmaClient): WilmaSession {
   const session = sessionOf.get(client);
   if (!session) throw new TypeError("Expected a WilmaClient");
@@ -457,10 +462,11 @@ function sessionFor(client: WilmaClient): WilmaSession {
 
 const clean = (text: string) => text.replace(/\s+/g, " ").trim();
 
-async function page(session: WilmaSession, path: string): Promise<{ $: CheerioAPI; url: string }> {
+async function page(session: WilmaSession, path: string) {
   const resp = await session.get(path);
+  const sessionMark = session.sessionMark;
   const html = await resp.text();
-  return { $: cheerio.load(html), url: resp.url };
+  return { $: cheerio.load(html), url: resp.url, sessionMark };
 }
 
 /** Wilma's answer to a sent form. 5xx: it may have been saved before failing. */
@@ -477,8 +483,8 @@ async function read(resp: Response, what: string): Promise<{ $: CheerioAPI; html
 async function composeForm(
   session: WilmaSession,
   path: string
-): Promise<{ form: WilmaForm; recipients: string[]; bodyField: string; subjectField: string | null; subject: string | null }> {
-  const { $, url } = await page(session, path);
+): Promise<{ form: WilmaForm; sessionMark: number; recipients: string[]; bodyField: string; subjectField: string | null; subject: string | null }> {
+  const { $, url, sessionMark } = await page(session, path);
   const el = $("form")
     .filter((_, f) => !/logout/i.test($(f).attr("action") ?? "") && $(f).find("textarea[name]").length > 0)
     .first();
@@ -492,6 +498,7 @@ async function composeForm(
   const subjectField = form.fields.find(([name]) => /^subject$/i.test(name))?.[0] ?? null;
   return {
     form,
+    sessionMark,
     recipients: el
       .find(".recipient-item")
       .map((_, item) => clean($(item).children("span").first().text() || $(item).text()))

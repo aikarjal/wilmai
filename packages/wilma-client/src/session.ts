@@ -100,6 +100,14 @@ export class SessionEndedError extends APIError {
   }
 }
 
+/** The write may have gone through. Check Wilma before sending again. */
+export class WriteUnconfirmedError extends Error {
+  constructor(message = "Wilma didn't confirm the change. Check Wilma before trying again.") {
+    super(message);
+    this.name = "WriteUnconfirmedError";
+  }
+}
+
 /**
  * The password, or where to get it: a function called only when Wilma needs a
  * new login (e.g. reading a keychain), not while a saved session works.
@@ -147,6 +155,7 @@ const LOGIN_FAIL_RE = /loginFailed/i;
  * re-logs in at most once at a time.
  */
 interface SessionAuth {
+  readonly identity: symbol;
   cookieJar: CookieJar;
   transport: WilmaTransport;
   /** Whether an ended session is logged in again by itself (see SessionOptions.relogin). */
@@ -187,6 +196,7 @@ export class WilmaSession {
   constructor(baseUrl: string, opts?: SessionOptions) {
     this.baseUrl = baseUrl.replace(/\/$/, "");
     this.auth = {
+      identity: Symbol(),
       cookieJar: new CookieJar(),
       transport: opts?.transport ?? getDefaultTransport(),
       reloginAllowed: opts?.relogin ?? true,
@@ -734,6 +744,11 @@ export class WilmaSession {
     void this.auth.shared?.save(this.exportState()).catch(() => {});
   }
 
+  /** Shared by this client's student views. Independent logins can have the same sessionMark. */
+  get loginIdentity(): symbol {
+    return this.auth.identity;
+  }
+
   /** Changes whenever the session behind this client changes (a login, or another program's session continued). */
   get sessionMark(): number {
     return this.auth.generation;
@@ -757,27 +772,36 @@ export class WilmaSession {
    * log in again and retry when the session has ended — after a new login
    * the form's key is stale, and a write must not be sent twice — it fails
    * with SessionEndedError instead (nothing was sent; prepare the form
-   * again). Redirects within Wilma are followed; the answer is returned for
-   * the caller to check.
+   * again). Only follow a POST redirect as a GET. A failed confirmation
+   * after that redirect doesn't mean Wilma rejected the original POST.
    */
   async submit(
     path: string,
     form: URLSearchParams | Record<string, string> | [string, string][],
-    opts: { headers?: Record<string, string> } = {}
+    opts: { headers?: Record<string, string>; sessionMark?: number } = {}
   ): Promise<Response> {
     const auth = this.auth;
     if (typeof auth.phase === "object") throw auth.phase.error;
     if (auth.relogin) await auth.relogin.catch(() => {});
     if (auth.phase !== "active") throw new SessionEndedError("Not logged in to Wilma; nothing was sent");
+    if (opts.sessionMark !== undefined && opts.sessionMark !== auth.generation) {
+      throw new SessionEndedError("The Wilma session changed after the form was prepared; nothing was sent. Prepare it again.");
+    }
     const prefixedPath = this.getPrefixedPath(path);
     const body = (form instanceof URLSearchParams ? form : new URLSearchParams(form as Record<string, string>)).toString();
     const generation = auth.generation;
+    const submission = { redirected: false };
     const resp = await this.rawRequest(prefixedPath, {
       method: "POST",
       body,
+      submission,
       headers: { ...opts.headers, "Content-Type": "application/x-www-form-urlencoded; charset=UTF-8" },
       stopAtLogin: true,
     });
+    if (submission.redirected && !resp.ok) {
+      await resp.body?.cancel();
+      throw new WriteUnconfirmedError();
+    }
     // 403 is also how Wilma answers a session another login cancelled.
     const ended =
       resp.status === 401 ||
@@ -794,7 +818,7 @@ export class WilmaSession {
     }
     if (resp.status >= 300 && resp.status < 400) {
       await resp.body?.cancel();
-      throw new APIError(`Wilma redirected to another site at ${redactPath(prefixedPath)}`, resp.status);
+      throw new WriteUnconfirmedError();
     }
     return resp;
   }
@@ -837,7 +861,7 @@ export class WilmaSession {
    */
   private async rawRequest(
     path: string,
-    init?: RequestInit & { stopAtLogin?: boolean },
+    init?: RequestInit & { stopAtLogin?: boolean; submission?: { redirected: boolean } },
     timeoutMs = REQUEST_TIMEOUT_MS
   ): Promise<Response> {
     const origin = new URL(this.baseUrl).origin;
@@ -912,6 +936,13 @@ export class WilmaSession {
       if (!follow || resp.status < 300 || resp.status >= 400 || !location) {
         return resp;
       }
+      // Only these redirects drop the POST body. Other 3xx (including 300)
+      // would otherwise repeat a write, even on a different child's page.
+      const asGet = resp.status === 303 || ((resp.status === 301 || resp.status === 302) && method === "POST");
+      if (init?.submission && method === "POST" && !asGet) {
+        await resp.body?.cancel();
+        throw new WriteUnconfirmedError();
+      }
       const next = new URL(location, url);
       if (next.origin !== origin) {
         return resp; // hand the off-site redirect back to the caller
@@ -922,11 +953,12 @@ export class WilmaSession {
       if (hop >= MAX_REDIRECTS) {
         idle.stop();
         await resp.body?.cancel();
+        if (init?.submission) throw new WriteUnconfirmedError();
         throw new APIError("Wilma redirected too many times", resp.status);
       }
       await resp.body?.cancel();
-      // Like browsers: 303, and 301/302 after a POST, continue as GET without a body.
-      if (resp.status === 303 || ((resp.status === 301 || resp.status === 302) && method === "POST")) {
+      if (init?.submission) init.submission.redirected = true;
+      if (asGet) {
         method = "GET";
         body = undefined;
         baseHeaders.delete("Content-Type");
